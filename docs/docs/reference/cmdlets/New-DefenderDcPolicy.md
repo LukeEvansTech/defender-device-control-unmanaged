@@ -126,7 +126,7 @@ Accept wildcard characters: False
 ### -AllowDevice
 
 Device objects from Get-DefenderDcDevice (pipeline-friendly). Each
-contributes its InstancePathId (serial-specific match).
+contributes its InstancePathId (serial-specific match, any slot).
 
 ```yaml
 Type: PSCustomObject[]

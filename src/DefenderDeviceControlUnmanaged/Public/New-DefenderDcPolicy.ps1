@@ -32,7 +32,7 @@ function New-DefenderDcPolicy {
 
     .PARAMETER AllowDevice
         Device objects from Get-DefenderDcDevice (pipeline-friendly). Each
-        contributes its InstancePathId (serial-specific match).
+        contributes its InstancePathId (serial-specific match, any slot).
 
     .PARAMETER AllowDeviceFile
         Path to a JSON device list written by Get-DefenderDcDevice -OutFile.
@@ -97,7 +97,7 @@ function New-DefenderDcPolicy {
                 @{ Name = 'Usb'; Value = $Usb },
                 @{ Name = 'Wpd'; Value = $Wpd },
                 @{ Name = 'Optical'; Value = $Optical })) {
-            if ($null -eq $pair.Value) { continue }
+            if (-not $pair.Value) { continue }
             $flags = @($pair.Value | Select-Object -Unique)
             foreach ($exclusive in 'Block','Allow') {
                 if ($flags -contains $exclusive -and $flags.Count -gt 1) {
@@ -142,8 +142,11 @@ function New-DefenderDcPolicy {
             if ($null -eq $prop -or [string]::IsNullOrWhiteSpace([string]$prop.Value)) {
                 throw "New-DefenderDcPolicy: device record has no InstancePathId (expected output of Get-DefenderDcDevice): $($d | ConvertTo-Json -Compress -Depth 3)"
             }
-            if (-not ($instanceIds -contains [string]$prop.Value)) {
-                $instanceIds.Add([string]$prop.Value)
+            # The trailing '&N' is the slot, which can change between ports; the
+            # serial before it is what identifies the device.
+            $id = [string]$prop.Value -replace '&\d+$', '&*'
+            if (-not ($instanceIds -contains $id)) {
+                $instanceIds.Add($id)
             }
         }
         $hardwareIds = @($AllowHardwareId | Where-Object { $_ } | Select-Object -Unique)

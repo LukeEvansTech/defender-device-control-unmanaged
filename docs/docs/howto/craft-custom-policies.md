@@ -48,9 +48,9 @@ byte-identical (clean Git diffs).
 New-DefenderDcPolicy -Usb ReadOnly -OutputPath .\policy\ |
     Set-DefenderDcPolicy -Mode Audit
 
-# or explicit paths
-Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath .\policy\PolicyGroups.xml `
-    -RulesXmlPath .\policy\PolicyRules.Enforce.xml
+# or explicit paths, which must be absolute
+Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath "$PWD\policy\PolicyGroups.xml" `
+    -RulesXmlPath "$PWD\policy\PolicyRules.Enforce.xml"
 ```
 
 Validate first without applying: `Test-DefenderDcPolicyXml -Path .\policy\PolicyGroups.xml -Kind Groups`.
@@ -58,6 +58,7 @@ Validate first without applying: `Test-DefenderDcPolicyXml -Path .\policy\Policy
 ## Matching semantics
 
 - Devices captured by `Get-DefenderDcDevice` are exempted by
-  **InstancePathId** — serial-specific, approves _that_ stick.
+  **InstancePathId** — serial-specific, approves _that_ stick. The trailing
+  slot number (`&0`) becomes `&*`, so the approval holds in any port.
 - Strings passed to `-AllowHardwareId` become **HardwareId** descriptors —
   model-wide, approves every device of that model.

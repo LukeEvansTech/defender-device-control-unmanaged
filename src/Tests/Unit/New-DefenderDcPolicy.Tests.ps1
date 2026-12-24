@@ -110,6 +110,15 @@ Describe 'New-DefenderDcPolicy' {
             @($approved.DescriptorIdList.InstancePathId).Count | Should -Be 2
         }
 
+        It 'matches an approved device in any slot' {
+            $devices = 'USBSTOR\DISK\SERA&0', 'USBSTOR\DISK\SERA&1', 'SWD\WPDBUSENUM\SERB' |
+                ForEach-Object { [pscustomobject]@{ InstancePathId = $_ } }
+            $result = $devices | New-DefenderDcPolicy -Usb ReadOnly -OutputPath (Join-Path $TestDrive 'slot')
+            $groups = [xml](Get-Content -LiteralPath $result.GroupsXmlPath -Raw)
+            $approved = @($groups.Groups.Group) | Where-Object { $_.Name -eq 'Approved devices' }
+            @($approved.DescriptorIdList.InstancePathId) | Should -Be @('USBSTOR\DISK\SERA&*', 'SWD\WPDBUSENUM\SERB')
+        }
+
         It 'threads -PolicyName into generated group and rule names' {
             $out = Join-Path $TestDrive 'named'
             $result = New-DefenderDcPolicy -Usb ReadOnly -PolicyName 'Kiosk lockdown' -OutputPath $out
