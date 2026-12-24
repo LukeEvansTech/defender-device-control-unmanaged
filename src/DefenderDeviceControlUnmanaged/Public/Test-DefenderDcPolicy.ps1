@@ -87,10 +87,10 @@ function Test-DefenderDcPolicy {
             -not [string]::IsNullOrEmpty($groupsXml) -and (Test-Path -LiteralPath $groupsXml -PathType Leaf)
         } 'file at the registered path must exist' $failureRef
 
-        Write-DcCheckResult 'Policy Groups XML parses as 3 Group records' {
+        Write-DcCheckResult 'Policy Groups XML parses with at least one Group' {
             if ([string]::IsNullOrEmpty($groupsXml) -or -not (Test-Path -LiteralPath $groupsXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $groupsXml).Count -eq 3
-        } 'must contain exactly 3 <Group> elements' $failureRef
+            @(Read-DcPolicyXml -Path $groupsXml).Count -ge 1
+        } 'must contain at least one <Group> element' $failureRef
 
         Write-DcCheckResult 'Policy Rules\PolicyRules REG_SZ exists' {
             -not [string]::IsNullOrEmpty($rulesXml)
@@ -100,10 +100,10 @@ function Test-DefenderDcPolicy {
             -not [string]::IsNullOrEmpty($rulesXml) -and (Test-Path -LiteralPath $rulesXml -PathType Leaf)
         } 'file at the registered path must exist' $failureRef
 
-        Write-DcCheckResult 'Policy Rules XML parses as 3 PolicyRule records' {
+        Write-DcCheckResult 'Policy Rules XML parses with at least one PolicyRule' {
             if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $rulesXml).Count -eq 3
-        } 'must contain exactly 3 <PolicyRule> elements' $failureRef
+            @(Read-DcPolicyXml -Path $rulesXml).Count -ge 1
+        } 'must contain at least one <PolicyRule> element' $failureRef
 
         $expectedType = if ($ExpectMode -eq 'Audit') { 'AuditAllowed' } else { 'Deny' }
         Write-DcCheckResult "Rules XML uses Entry Type=$expectedType (matches ExpectMode)" {

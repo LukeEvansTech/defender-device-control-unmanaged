@@ -66,4 +66,31 @@ Describe 'Test-DefenderDcPolicy' {
             Test-DefenderDcPolicy -ExpectMode Audit | Should -BeFalse
         }
     }
+
+    It 'passes a custom policy with one class and an approved device' {
+        $files = [pscustomobject]@{ InstancePathId = 'USBSTOR\DISK\SERA&0' } |
+            New-DefenderDcPolicy -Usb ReadOnly -OutputPath (Join-Path $TestDrive 'custom')
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Files = $files } {
+            param($Files)
+            $script:TestPolicyFiles = $Files
+            Mock Get-DcComputerStatus {
+                [pscustomobject]@{
+                    AMServiceEnabled = $true
+                    AntivirusEnabled = $true
+                    DeviceControlState = 'Enabled'
+                    DeviceControlPoliciesLastUpdated = [datetime]'2026-01-01'
+                }
+            }
+            Mock Get-DcRegistryValue {
+                switch ($Name) {
+                    'SecuredDevicesConfiguration' { 'RemovableMediaDevices|CdRomDevices|WpdDevices' }
+                    'PolicyGroups' { $script:TestPolicyFiles.GroupsXmlPath }
+                    'PolicyRules' { $script:TestPolicyFiles.EnforceRulesXmlPath }
+                    default { 1 }
+                }
+            }
+
+            Test-DefenderDcPolicy -ExpectMode Enforce | Should -BeTrue
+        }
+    }
 }
