@@ -246,7 +246,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Stop-Transcript { }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Remove-DcPolicy { }
-                Mock Get-DcRegistryManifest { @() }
+                Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
                 Mock Invoke-DcRegistryWrites { }
                 Mock Update-MpSignature { }
 
@@ -279,7 +279,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Stop-Transcript { }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Remove-DcPolicy { }
-                Mock Get-DcRegistryManifest { @() }
+                Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
                 Mock Invoke-DcRegistryWrites { }
                 Mock Update-MpSignature { }
 
@@ -299,6 +299,46 @@ Describe 'Set-DefenderDcPolicy' {
                 Should -Invoke Get-DcRegistryManifest -Times 1 -Exactly -ParameterFilter {
                     $RulesXmlPath -like '*e.xml'
                 }
+            }
+        }
+
+        It 'writes all five registry values for a crafted policy' {
+            $files = New-DefenderDcPolicy -Usb Block -OutputPath (Join-Path $TestDrive 'apply')
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Files = $files } {
+                param($Files)
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Remove-DcPolicy { }
+                Mock Update-MpSignature { }
+                Mock New-Item { }
+                Mock New-ItemProperty { }
+
+                $Files | Set-DefenderDcPolicy -Mode Enforce -SkipMpCmdRunValidation -SkipGpUpdate -Confirm:$false
+
+                Should -Invoke New-ItemProperty -Times 5 -Exactly
+                Should -Invoke Remove-DcPolicy  -Times 1 -Exactly
+            }
+        }
+
+        It 'refuses piped input that lacks the paths, and leaves the policy alone' {
+            InModuleScope DefenderDeviceControlUnmanaged {
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Remove-DcPolicy { }
+                Mock Update-MpSignature { }
+                Mock Invoke-DcRegistryWrites { }
+
+                { @() | Set-DefenderDcPolicy -Mode Enforce -SkipGpUpdate -Confirm:$false } |
+                    Should -Throw -ExpectedMessage '*piped input*'
+                { [pscustomobject]@{ GroupsXmlPath = 'g.xml'; AuditRulesXmlPath = 'a.xml' } |
+                        Set-DefenderDcPolicy -Mode Enforce -SkipGpUpdate -Confirm:$false } |
+                    Should -Throw -ExpectedMessage '*piped input*'
+
+                Should -Invoke Remove-DcPolicy -Times 0 -Exactly
             }
         }
     }

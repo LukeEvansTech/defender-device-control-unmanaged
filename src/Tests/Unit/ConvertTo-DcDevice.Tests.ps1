@@ -26,6 +26,12 @@ Describe 'ConvertTo-DcDevice' {
         $d.HardwareIds    | Should -Contain 'USBSTOR\DiskKingstonDataTraveler_3.0'
     }
 
+    It 'classifies a USB optical drive as Optical' {
+        (ConvertTo-DcDevice -PnpEntity ([pscustomobject]@{
+            Name = 'X'; PNPDeviceID = 'USBSTOR\CDROM&VEN_X\SER&0'; PNPClass = 'CDROM'; HardwareID = @() })).Class |
+            Should -Be 'Optical'
+    }
+
     It 'classifies PNPClass CDROM as Optical' {
         (ConvertTo-DcDevice -PnpEntity (New-FakePnp -Name 'DVD Drive' `
             -PNPDeviceID 'SCSI\CDROM&VEN_X\5&1&0' -PNPClass 'CDROM' -HardwareID @())).Class |

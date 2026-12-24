@@ -24,6 +24,8 @@ function Test-DefenderDcPolicy {
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/
 #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+        Justification = 'Interactive check: prints a coloured report for the operator and returns only the boolean.')]
     [CmdletBinding()]
     [OutputType([bool])]
     param(

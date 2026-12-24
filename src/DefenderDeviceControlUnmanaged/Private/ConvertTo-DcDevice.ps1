@@ -29,9 +29,9 @@ function ConvertTo-DcDevice {
     $pnpClassProp = $PnpEntity.PSObject.Properties['PNPClass']
     $pnpClass = if ($null -ne $pnpClassProp) { [string]$pnpClassProp.Value } else { '' }
 
-    # USBSTOR prefix beats PNPClass: removable disks report PNPClass DiskDrive.
-    $class = if ($pnpId -like 'USBSTOR\*') { 'Usb' }
-             elseif ($pnpClass -eq 'CDROM') { 'Optical' }
+    # CDROM first, for USB optical drives; other USBSTOR devices report DiskDrive.
+    $class = if ($pnpClass -eq 'CDROM') { 'Optical' }
+             elseif ($pnpId -like 'USBSTOR\*') { 'Usb' }
              elseif ($pnpClass -eq 'WPD')   { 'Wpd' }
              else { $null }
     if ($null -eq $class) { return }

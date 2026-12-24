@@ -71,8 +71,8 @@ function Set-DefenderDcPolicy {
     Craft and apply a custom policy in one pipeline.
 
 .INPUTS
-    PSCustomObject. An object with GroupsXmlPath, AuditRulesXmlPath, and/or
-    EnforceRulesXmlPath string properties, as emitted by New-DefenderDcPolicy.
+    PSCustomObject. An object with GroupsXmlPath and the rules path for -Mode
+    (AuditRulesXmlPath or EnforceRulesXmlPath), as emitted by New-DefenderDcPolicy.
 
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/
@@ -143,6 +143,10 @@ function Set-DefenderDcPolicy {
             if ($Mode -eq 'Audit' -and $AuditRulesXmlPath)     { $RulesXmlPath = $AuditRulesXmlPath }
             if ($Mode -eq 'Enforce' -and $EnforceRulesXmlPath) { $RulesXmlPath = $EnforceRulesXmlPath }
         }
+        # Piped input that did not bind must never fall back to the starter policy.
+        if ($MyInvocation.ExpectingInput -and -not ($GroupsXmlPath -and $RulesXmlPath)) {
+            throw "Set-DefenderDcPolicy: piped input must supply GroupsXmlPath and the rules path for -Mode $Mode."
+        }
 
         $defaultPolicyDir = Join-Path $PSScriptRoot '..\policy'
         if (-not $GroupsXmlPath) { $GroupsXmlPath = Join-Path $defaultPolicyDir 'PolicyGroups.xml' }
@@ -170,13 +174,13 @@ function Set-DefenderDcPolicy {
             throw "Set-DefenderDcPolicy: RulesXmlPath failed validation: $RulesXmlPath"
         }
 
-        $manifest = @(Get-DcRegistryManifest -GroupsXmlPath $GroupsXmlPath -RulesXmlPath $RulesXmlPath)
+        $manifest = Get-DcRegistryManifest -GroupsXmlPath $GroupsXmlPath -RulesXmlPath $RulesXmlPath
 
         if ($PSCmdlet.ShouldProcess('Device Control policy registry', "Apply $Mode policy state")) {
             Write-Verbose "Removing any prior Device Control policy state before re-applying."
             Remove-DcPolicy
 
-            if ($manifest.Count -gt 0) { Invoke-DcRegistryWrites -Manifest $manifest }
+            Invoke-DcRegistryWrites -Manifest $manifest
 
             if (-not $SkipGpUpdate -and $PSCmdlet.ShouldProcess('Group Policy', 'gpupdate /force')) {
                 & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
