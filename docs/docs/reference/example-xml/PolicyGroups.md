@@ -63,7 +63,7 @@ rejects any file whose root element is not exactly `<Groups>` (checked by layer 
 </Group>
 ```
 
-- **Id**: A unique GUID in curly braces. The rules file references this GUID in
+- **`Id`**: A unique GUID in curly braces. The rules file references this GUID in
   `<GroupId>`. Do not reuse GUIDs across groups.
 - **Type="Device"**: The only type in use for device-class policies. Left as a fixed
   attribute.
@@ -95,7 +95,7 @@ rejects any file whose root element is not exactly `<Groups>` (checked by layer 
 ```
 
 - **PrimaryId=WpdDevices**: Matches devices that communicate over the Windows Portable
-  Devices (WPD) / Media Transfer Protocol (MTP) stack. This includes smartphones,
+  Devices (WPD) / Media Transfer Protocol (MTP) stack. This includes phones,
   digital cameras, and media players. These devices do not appear as drive letters;
   they are accessed via the WPD API or Windows Explorer's "portable device" node.
 - The `AccessMask` on the corresponding rule uses values 48 (MTP Send + File Execute)

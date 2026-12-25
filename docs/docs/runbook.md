@@ -65,7 +65,7 @@ Install-Module -Name DefenderDeviceControlUnmanaged -Scope CurrentUser
 Import-Module DefenderDeviceControlUnmanaged
 ```
 
-**B. Clone the repo and import locally (air-gapped or Gallery-blocked):**
+**B. Clone the repository and import locally (air-gapped or Gallery-blocked):**
 
 ```powershell
 git clone https://github.com/LukeEvansTech/defender-device-control-unmanaged.git
@@ -112,7 +112,7 @@ master toggle only flips after all policy paths are in place), runs
 `gpupdate /force`, and reports the resulting `DeviceControlState`.
 Expected last line:
 
-```
+```text
 [OK] Audit policy applied. DeviceControlState=Audit
 ```
 
@@ -141,7 +141,7 @@ the rules XML registered: `PolicyRules.Enforce.xml` (entries marked
 `Deny`) instead of `PolicyRules.Audit.xml` (entries marked
 `AuditAllowed`). Expected last line:
 
-```
+```text
 [OK] Enforce policy applied. DeviceControlState=Enforce
 ```
 
@@ -171,7 +171,7 @@ Removable):
 Expected: `UnauthorizedAccessException: The media is write protected.`
 Also surfaces as a "Write protected" toast from Windows Security.
 
-4. Try a read:
+Then try a read:
 
 ```powershell
 Get-ChildItem E:\

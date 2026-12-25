@@ -14,6 +14,7 @@ For scope boundaries, see [Concepts: Scope](concepts/scope.md).
 ## Scope and impact
 
 <a id="q-what-blocked"></a>
+
 ### Q: What does this policy block, exactly?
 
 A: Write and execute on three device classes -- Removable Disks
@@ -27,6 +28,7 @@ mice) are not on the secured-classes list and are not affected --
 neither is USB charging or USB-PD.
 
 <a id="q-toast"></a>
+
 ### Q: Will the user get a notification when a write is blocked?
 
 A: Yes. Under Defender Device Control (MDE-attached path), a toast
@@ -34,6 +36,7 @@ notification fires from Windows Security with the message
 `The media is write protected`.
 
 <a id="q-hid"></a>
+
 ### Q: Does this block USB keyboards, mice, or charging?
 
 A: No. HID-class devices are not on the secured-classes list
@@ -42,6 +45,7 @@ power-delivery function, not a storage class -- also unaffected. The
 policy is targeted at storage transports, not the USB bus.
 
 <a id="q-bitlocker"></a>
+
 ### Q: Does unlocking a BitLocker-to-Go stick grant write?
 
 A: No. Both mechanisms operate at a layer above the
@@ -55,6 +59,7 @@ scope for v1 of this module. If you need that pattern, it requires
 custom policy XML authoring.
 
 <a id="q-wpd-execute"></a>
+
 ### Q: Phones plugged in via USB -- what is covered?
 
 A: WPD/MTP write is denied -- you cannot push files onto a phone via
@@ -68,6 +73,7 @@ enforcement catches that copy.
 ## Mechanism and scope
 
 <a id="q-which-mechanism"></a>
+
 ### Q: Is this the only mechanism shipped? What about Intune or GPMC?
 
 A: This module is a per-device unmanaged tool -- it configures the
@@ -82,6 +88,7 @@ XML files in this module's `src/DefenderDeviceControlUnmanaged/policy/`
 directory are directly usable as source material for either approach.
 
 <a id="q-fleet-rollout"></a>
+
 ### Q: Can I roll this out to a fleet from one command?
 
 A: No. This is a per-box tool. Run it on each endpoint individually,
@@ -91,6 +98,7 @@ Configuration Profile or GPMC, which push the same underlying registry
 shape without requiring per-box script execution.
 
 <a id="q-per-user-sid"></a>
+
 ### Q: Can I exempt a specific user account from the policy?
 
 A: No. Per-user SID exemptions are not in scope for v1 of this module.
@@ -102,6 +110,7 @@ scope.
 ## MDE and licensing
 
 <a id="q-license-sku"></a>
+
 ### Q: Do I need a specific Defender SKU?
 
 A: Yes. Defender Device Control is a feature of Microsoft Defender for
@@ -121,6 +130,7 @@ will apply policy cleanly to the registry but enforcement will never
 activate.
 
 <a id="q-attach-gate"></a>
+
 ### Q: The cmdlet said it succeeded but DeviceControlState is still Disabled -- what is wrong?
 
 A: Nothing in the module. The Defender engine has accepted the policy
@@ -132,6 +142,7 @@ without MDE attach. See
 for the full explanation.
 
 <a id="q-zip-filename"></a>
+
 ### Q: The onboarding ZIP filename in my Downloads looks different from the docs -- does that matter?
 
 A: No. Microsoft generates the ZIP per tenant with a variant prefix
@@ -146,6 +157,7 @@ automatically. If the file has been renamed, pass
 ## Operation
 
 <a id="q-already-mounted"></a>
+
 ### Q: Already-mounted devices -- do they pick up the new policy?
 
 A: No, not until the open handle closes. The Defender engine evaluates
@@ -155,6 +167,7 @@ the USB stick (Windows safe-remove not required), wait 5 seconds,
 replug. For phones or WPD devices, disconnect and reconnect.
 
 <a id="q-no-events"></a>
+
 ### Q: I see toast notifications under Enforce but no entries in the local event log -- is that broken?
 
 A: No, this is expected on MDE-onboarded recent builds. Defender DC
@@ -173,6 +186,7 @@ See [No local event log on MDE builds](troubleshooting/kb/003-no-local-event-log
 for detail and latency expectations.
 
 <a id="q-sticky-state"></a>
+
 ### Q: After Set-DefenderDcPolicy -Mode Off, DeviceControlState stayed Enabled for a while -- bug?
 
 A: No, expected. The Defender engine has a cached view of policy state
@@ -183,6 +197,7 @@ the gap because the policy is gone. See
 [KB-004: Engine state stickiness](troubleshooting/kb/004-engine-state-stickiness.md).
 
 <a id="q-xml-rejected"></a>
+
 ### Q: I edited the policy XML and now Set-DefenderDcPolicy fails XML validation -- what is wrong?
 
 A: Almost always one of four format constraints that `MpCmdRun.exe`'s
@@ -197,6 +212,7 @@ See [KB-001: MpCmdRun rejects XML](troubleshooting/kb/001-mpcmdrun-rejects-xml.m
 for the full fix list and validation command.
 
 <a id="q-class-mismatch"></a>
+
 ### Q: A USB stick reports as Fixed not Removable -- does the policy cover it?
 
 A: No. The policy targets the Removable Disks class GUID
@@ -209,6 +225,7 @@ them. See
 [Disks that report as Fixed](howto/extend-device-categories.md#disks-that-report-as-fixed).
 
 <a id="q-tamper-protection"></a>
+
 ### Q: Does Tamper Protection block this?
 
 A: No. The module writes under
@@ -220,6 +237,7 @@ not touch. Keep Tamper Protection on throughout deployment.
 ## Recovery
 
 <a id="q-rollback"></a>
+
 ### Q: How do I fully remove this?
 
 A: Run the Off mode, which removes the Device Control registry subtree
@@ -235,7 +253,8 @@ rollback instructions including restoring from a pre-deployment
 registry backup.
 
 <a id="q-ps1-parse-errors"></a>
-### Q: A copy-pasted script broke with parser errors -- was it Unicode?
+
+### Q: A pasted script broke with parser errors -- was it Unicode?
 
 A: Almost certainly. Windows PowerShell 5.1 reads `.ps1` files as
 Latin-1; any multi-byte UTF-8 sequence (em-dash from auto-correct,
@@ -246,6 +265,7 @@ in a word processor, re-edit in a plain text editor and replace any
 Unicode with ASCII equivalents (`-` for em-dash, `"` for smart quotes).
 
 <a id="q-mid-rollback"></a>
+
 ### Q: Set-DefenderDcPolicy reported a mid-manifest failure and rolled back -- is my system in a weird state?
 
 A: No. The cmdlet writes its manifest inside a try/catch; on any
