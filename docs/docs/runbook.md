@@ -18,27 +18,34 @@ prompt.
 
 The default policy this runbook applies is:
 
-| Action | Removable storage | Optical (CD/DVD) | WPD (phones, cameras) |
-|---|---|---|---|
-| **Read** | Allow | Allow | Allow |
-| **Write** | Deny | Deny | Deny |
-| **Execute** | Deny | Deny | n/a |
+| Action      | Removable storage | Optical (CD/DVD) | WPD (phones, cameras) |
+| ----------- | ----------------- | ---------------- | --------------------- |
+| **Read**    | Allow             | Allow            | Allow                 |
+| **Write**   | Deny              | Deny             | Deny                  |
+| **Execute** | Deny              | Deny             | n/a                   |
 
 Read stays open so existing workflows that consume files from USB are
 not disrupted. Write and execute are denied so the box cannot be used
 to exfiltrate data or run an untrusted binary off removable media.
 This is the most common "lock down USB" baseline.
 
+Removable storage means disks that report to Windows as Removable, such
+as USB sticks. USB disks that report as Fixed, as some external HDDs
+do, are not covered: read, write and execute all stay open on them. To
+see how an attached disk reports, look at the `DriveType` column of
+`Get-Volume`. This module has no rule for Fixed disks today -- see
+[Disks that report as Fixed](howto/extend-device-categories.md#disks-that-report-as-fixed).
+
 ## Pre-requisites
 
 Before you start, confirm all four conditions on the target box:
 
-| Check | How | Required value |
-|---|---|---|
-| Windows edition | `Get-ComputerInfo \| Select-Object WindowsProductName` | Windows 11 (or 10) **Enterprise** |
-| PowerShell version | `$PSVersionTable.PSVersion` | 5.1 or later |
-| MDE attach | `Get-Service Sense` | Status `Running`, StartType `Automatic` |
-| Running elevated | Title bar of the prompt | Says "Administrator" |
+| Check              | How                                                    | Required value                          |
+| ------------------ | ------------------------------------------------------ | --------------------------------------- |
+| Windows edition    | `Get-ComputerInfo \| Select-Object WindowsProductName` | Windows 11 (or 10) **Enterprise**       |
+| PowerShell version | `$PSVersionTable.PSVersion`                            | 5.1 or later                            |
+| MDE attach         | `Get-Service Sense`                                    | Status `Running`, StartType `Automatic` |
+| Running elevated   | Title bar of the prompt                                | Says "Administrator"                    |
 
 If MDE attach is missing, complete onboarding first --
 [Onboard to MDE](howto/onboard-to-mde.md) -- then come back. Registry
@@ -149,7 +156,8 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 Every line should print `[PASS]`; exit code 0 means the policy is
 correctly applied. This is suitable for CI / scripted verification.
 
-Dynamic check (real USB stick on the box):
+Dynamic check (real USB stick on the box, one that reports as
+Removable):
 
 1. Unplug the stick if it's already mounted (existing handles keep
    the pre-Enforce policy until they close).

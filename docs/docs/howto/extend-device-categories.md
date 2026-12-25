@@ -1,7 +1,9 @@
 # Extend device categories
 
 The starter policy XMLs cover three device classes: removable storage (USB sticks and
-external HDDs), WPD/MTP devices (phones and cameras), and optical drives. You may need
+other disks that report as Removable), WPD/MTP devices (phones and cameras), and optical
+drives. USB disks that report as Fixed are not covered -- see
+[Disks that report as Fixed](#disks-that-report-as-fixed). You may need
 to target a different device class, apply a different access mask, or carve out a
 specific device by hardware ID. This page shows the full workflow for extending the
 shipped XML pair with a new group and rule.
@@ -47,12 +49,12 @@ and a single `<PrimaryId>` child. Add a second group below the three existing on
 
 The recognised `PrimaryId` values are:
 
-| Value | Device class |
-|---|---|
-| `RemovableMediaDevices` | USB sticks, external HDDs |
-| `WpdDevices` | MTP/PTP devices (phones, cameras) |
-| `CdRomDevices` | Optical drives |
-| `PrinterDevices` | Printers (USB and network-attached) |
+| Value                   | Device class                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `RemovableMediaDevices` | Disks that report as Removable (USB sticks, some external HDDs) |
+| `WpdDevices`            | MTP/PTP devices (phones, cameras)                               |
+| `CdRomDevices`          | Optical drives                                                  |
+| `PrinterDevices`        | Printers (USB and network-attached)                             |
 
 Example -- add a printer group:
 
@@ -103,14 +105,14 @@ Open `C:\MyPolicy\Rules.xml`. Add a rule that references the new group GUID via
 
 Common `AccessMask` values:
 
-| Decimal | Meaning |
-|---|---|
-| 1 | Read |
-| 2 | Write |
-| 4 | Execute |
-| 6 | Write + Execute (2+4) |
-| 48 | MTP Send/Receive + File Execute (WPD) |
-| 64 | Print |
+| Decimal | Meaning                               |
+| ------- | ------------------------------------- |
+| 1       | Read                                  |
+| 2       | Write                                 |
+| 4       | Execute                               |
+| 6       | Write + Execute (2+4)                 |
+| 48      | MTP Send/Receive + File Execute (WPD) |
+| 64      | Print                                 |
 
 The Deny entry blocks the access. The paired `AuditDenied` entry (Options=3) emits the
 blocked-event telemetry. Omitting `AuditDenied` means the deny still happens but no
@@ -155,6 +157,35 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 
 All static checks should report PASS. The engine's `DeviceControlState` must not be
 `Disabled` and `DeviceControlPoliciesLastUpdated` must be a date after the epoch sentinel.
+
+---
+
+## Disks that report as Fixed
+
+Some USB disks, for example some external HDDs, report to Windows as Fixed and not as
+Removable. The starter policy does not cover them, and this module has no ready-made rule
+for them today. To see how an attached disk reports, look at the `DriveType` column of
+`Get-Volume`.
+
+The steps on this page do not close that gap. Microsoft's
+[device control policies reference](https://learn.microsoft.com/en-us/defender-endpoint/device-control-policies)
+lists the descriptors a group can use:
+
+- `PrimaryId` has only the four values in the table in Step 2. None of them stands for
+  Fixed disks.
+- `BusId` names the bus, with `USB` and `SCSI` as the examples. The reference does not say
+  whether it matches a disk that reports as Fixed. Internal disks and some USB disks can
+  both appear under `SCSI`, so that value can match an internal disk.
+- `InstancePathId`, `DeviceId`, `HardwareId`, `FriendlyNameId`, `SerialNumberId`, `VID`,
+  `PID` and `VID_PID` identify a device, a model or a vendor, not a media type.
+
+The reference also says that when device types are configured, device control ignores
+requests to other device families. This module configures three: `RemovableMediaDevices`,
+`CdRomDevices` and `WpdDevices`. A group built on another descriptor may therefore have no
+effect on a disk outside those families.
+
+No such group has been tested with this module. If you try one, use a test machine and
+start from the Audit rule set, and check that it matches no internal disk.
 
 ---
 

@@ -220,15 +220,13 @@ the kernel-filter RSA surface catches them under this configuration.
 
 - **Device enumerated as Fixed.** This is out of scope for the current
   policy set. The Defender DC policy targets the RemovableMedia class
-  GUID. If you need to cover Fixed-bus USB enclosures, the policy XMLs
-  need an additional rule scoped to the Fixed class -- a policy
-  authoring change, not a configuration tweak. See
-  [How-to: Extend device categories](../howto/extend-device-categories.md).
+  GUID. This module has no rule for USB disks that report as Fixed
+  today, and Microsoft's reference lists no descriptor for them. See
+  [Disks that report as Fixed](../howto/extend-device-categories.md#disks-that-report-as-fixed).
 
 **See also**
 
 - [FAQ: Class-GUID mismatch](../faq.md#q-class-mismatch)
-- [How-to: Extend device categories](../howto/extend-device-categories.md)
 
 ---
 

@@ -17,8 +17,11 @@ For scope boundaries, see [Concepts: Scope](concepts/scope.md).
 ### Q: What does this policy block, exactly?
 
 A: Write and execute on three device classes -- Removable Disks
-(USB sticks, USB HDDs), WPD/MTP (phones, cameras, portable media
-players), and optical (CD/DVD/Blu-ray). Read is allowed everywhere.
+(USB sticks and other disks that report as Removable), WPD/MTP
+(phones, cameras, portable media players), and optical
+(CD/DVD/Blu-ray). Read is allowed everywhere. USB disks that report
+as Fixed, as some external HDDs do, are not covered -- see
+[the question on Fixed disks](#q-class-mismatch).
 Internal SATA/NVMe disks are not touched. HID devices (USB keyboards,
 mice) are not on the secured-classes list and are not affected --
 neither is USB charging or USB-PD.
@@ -199,10 +202,11 @@ for the full fix list and validation command.
 A: No. The policy targets the Removable Disks class GUID
 (`{53f5630d-...}`). USB enclosures that report `BusType=USB` but
 `Removable=False` (some external HDDs) are not caught. Spot-check
-with `Get-Disk` after first plug-in; if you have devices that
-enumerate as Fixed, the policy XMLs need an additional rule scoped to
-the Fixed class -- a policy authoring change, not a configuration
-tweak. See [How-to: Extend device categories](howto/extend-device-categories.md).
+with `Get-Volume` after first plug-in: the `DriveType` column says
+`Removable` or `Fixed`. This module has no rule for disks that report
+as Fixed today, and Microsoft's reference lists no descriptor for
+them. See
+[Disks that report as Fixed](howto/extend-device-categories.md#disks-that-report-as-fixed).
 
 <a id="q-tamper-protection"></a>
 ### Q: Does Tamper Protection block this?
