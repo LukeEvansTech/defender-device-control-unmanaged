@@ -2,11 +2,18 @@ BeforeAll {
     $script:ModuleManifest = Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanaged.psd1'
     Import-Module $ModuleManifest -Force
 
-    # Get-Service / Stop-Transcript ship with PowerShell on Windows but not always on macOS;
+    # Get-Service / cmd.exe ship with Windows but not with macOS;
     # stub them so InModuleScope tests can Mock them on cross-platform CI.
     InModuleScope DefenderDeviceControlUnmanaged {
         if (-not (Get-Command Get-Service -ErrorAction SilentlyContinue)) {
-            function global:Get-Service { param($Name, [switch]$ErrorAction) }
+            function global:Get-Service {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '',
+                    Justification = 'Signature-only stub; parameters exist so the module call binds.')]
+                param($Name, [switch]$ErrorAction)
+            }
+        }
+        if (-not (Get-Command cmd.exe -ErrorAction SilentlyContinue)) {
+            function global:cmd.exe { }
         }
     }
 }
@@ -51,6 +58,29 @@ Describe 'Invoke-DefenderDcOnboarding signature' {
         $cmd = Get-Command Invoke-DefenderDcOnboarding
         $cmd.Parameters.ContainsKey('WhatIf') | Should -BeTrue
     }
+
+    It 'declares ConfirmImpact High so that it asks before it runs the package' {
+        $cmd = Get-Command Invoke-DefenderDcOnboarding
+        $binding = $cmd.ScriptBlock.Attributes | Where-Object { $_ -is [System.Management.Automation.CmdletBindingAttribute] }
+        $binding.ConfirmImpact | Should -Be 'High'
+    }
+
+    It 'has optional -ExpectedSha256 and -ExpectedOrgId string parameters' {
+        $cmd = Get-Command Invoke-DefenderDcOnboarding
+        foreach ($name in 'ExpectedSha256', 'ExpectedOrgId') {
+            $param = $cmd.Parameters[$name]
+            $param | Should -Not -BeNullOrEmpty -Because $name
+            $param.ParameterType | Should -Be ([string])
+            $param.ParameterSets.Values.IsMandatory -contains $true | Should -BeFalse -Because $name
+        }
+    }
+
+    It 'rejects an -ExpectedSha256 that is not a SHA-256' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Mock Test-DcIsElevated { $false }
+            { Invoke-DefenderDcOnboarding -ExpectedSha256 'abc' } | Should -Throw -ExpectedMessage '*ExpectedSha256*'
+        }
+    }
 }
 
 Describe 'Invoke-DefenderDcOnboarding pre-flight' {
@@ -77,7 +107,7 @@ Describe 'Invoke-DefenderDcOnboarding pre-flight' {
     }
 
     Context 'when invoked with -WhatIf' {
-        It 'skips ZIP extraction, execution, and post-flight work' {
+        It 'skips the copy, ZIP extraction, execution, and post-flight work' {
             InModuleScope DefenderDeviceControlUnmanaged {
                 Mock Test-DcIsElevated { $true }
                 Mock Start-DcTranscript { '/tmp/fake.transcript.txt' }
@@ -92,13 +122,20 @@ Describe 'Invoke-DefenderDcOnboarding pre-flight' {
                 Mock Get-ItemProperty {
                     [pscustomobject]@{ OnboardingState = 0 }
                 } -ParameterFilter { $Name -eq 'OnboardingState' }
+                Mock Get-FileHash { [pscustomobject]@{ Hash = 'A1' * 32 } }
+                Mock New-DcProtectedDirectory { '/tmp/onboarding-work' }
+                Mock Copy-Item { }
                 Mock Expand-Archive { }
+                Mock cmd.exe { }
                 Mock Start-Sleep { }
 
                 $result = Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -WhatIf
 
                 $result.Failures | Should -Be 0
+                Should -Invoke New-DcProtectedDirectory -Times 0 -Exactly
+                Should -Invoke Copy-Item      -Times 0 -Exactly
                 Should -Invoke Expand-Archive -Times 0 -Exactly
+                Should -Invoke cmd.exe        -Times 0 -Exactly
                 Should -Invoke Start-Sleep    -Times 0 -Exactly
             }
         }
@@ -123,6 +160,7 @@ Describe 'Invoke-DefenderDcOnboarding pre-flight' {
                 Mock Get-ItemProperty {
                     [pscustomobject]@{ OnboardingState = 0 }
                 } -ParameterFilter { $Name -eq 'OnboardingState' }
+                Mock Get-FileHash { [pscustomobject]@{ Hash = 'A1' * 32 } }
                 Mock Expand-Archive { }
                 Mock Start-Sleep { }
                 # Deliberately NOT mocking Start-DcTranscript / Stop-Transcript.
@@ -130,6 +168,146 @@ Describe 'Invoke-DefenderDcOnboarding pre-flight' {
                 { Invoke-DefenderDcOnboarding -OnboardingScript 'C:\nope\onboarding.zip' -WhatIf } |
                     Should -Not -Throw
             }
+        }
+    }
+}
+
+Describe 'Invoke-DefenderDcOnboarding package handling' {
+    BeforeEach {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Mock Test-DcIsElevated { $true }
+            Mock Start-DcTranscript { '/tmp/fake.transcript.txt' }
+            Mock Stop-Transcript { }
+            Mock Get-DcComputerStatus {
+                [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; AMProductVersion = '0.0'; IsTamperProtected = $false }
+            }
+            Mock Get-Service {
+                [pscustomobject]@{ Name = 'Sense'; Status = 'Stopped'; StartType = 'Manual' }
+            } -ParameterFilter { $Name -eq 'Sense' }
+            Mock Test-Path { $true }
+            Mock Get-ItemProperty { [pscustomobject]@{ OnboardingState = 0 } } -ParameterFilter { $Name -eq 'OnboardingState' }
+            Mock Get-ItemProperty { [pscustomobject]@{ OrgId = 'org-one' } } -ParameterFilter { $Name -eq 'OrgId' }
+            Mock New-DcProtectedDirectory { '/tmp/onboarding-work' }
+            Mock Copy-Item { }
+            Mock Get-FileHash { [pscustomobject]@{ Hash = 'A1' * 32 } }
+            Mock Expand-Archive { }
+            Mock Get-ChildItem {
+                [pscustomobject]@{ FullName = '/tmp/onboarding-work/extracted/WindowsDefenderATPLocalOnboardingScript.cmd' }
+            } -ParameterFilter { $Filter -like '*.cmd' }
+            Mock cmd.exe { Set-Variable -Name LASTEXITCODE -Value 0 -Scope Global }
+            Mock Start-Sleep { }
+            Mock Remove-Item { }
+        }
+    }
+
+    It 'hashes, extracts and runs the copy of the ZIP, then removes the working directory' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedSha256 ('a1' * 32) -Confirm:$false
+
+            Should -Invoke Copy-Item      -Times 1 -Exactly -ParameterFilter { $Destination -like '*onboarding-work*package.zip' }
+            Should -Invoke Get-FileHash   -Times 1 -Exactly
+            Should -Invoke Get-FileHash   -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work*package.zip' }
+            Should -Invoke Expand-Archive -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work*package.zip' }
+            Should -Invoke cmd.exe        -Times 1 -Exactly
+            Should -Invoke cmd.exe        -Times 1 -Exactly -ParameterFilter { "$args" -like '*onboarding-work*extracted*OnboardingScript.cmd*' }
+            Should -Invoke Remove-Item    -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work' }
+        }
+    }
+
+    It 'hashes and runs the copy of a .cmd file' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.cmd' -Confirm:$false
+
+            Should -Invoke Get-FileHash   -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work*package.cmd' }
+            Should -Invoke Expand-Archive -Times 0 -Exactly
+            Should -Invoke cmd.exe        -Times 1 -Exactly
+            Should -Invoke cmd.exe        -Times 1 -Exactly -ParameterFilter { "$args" -like '*onboarding-work*package.cmd*' }
+            Should -Invoke Remove-Item    -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work' }
+        }
+    }
+
+    It 'runs nothing when the SHA-256 of the <Extension> file does not match' -TestCases @(
+        @{ Extension = 'zip' }
+        @{ Extension = 'cmd' }
+    ) {
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Extension = $Extension } {
+            param($Extension)
+            { Invoke-DefenderDcOnboarding -OnboardingScript "/tmp/onboarding.$Extension" -ExpectedSha256 ('B2' * 32) -Confirm:$false } |
+                Should -Throw -ExpectedMessage '*Nothing was run*'
+
+            Should -Invoke Expand-Archive -Times 0 -Exactly
+            Should -Invoke cmd.exe        -Times 0 -Exactly
+            Should -Invoke Remove-Item    -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work' }
+        }
+    }
+
+    It 'stops when the package cannot be copied' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Mock Copy-Item { throw 'copy failed' }
+
+            { Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -Confirm:$false } |
+                Should -Throw -ExpectedMessage '*copy failed*'
+
+            Should -Invoke cmd.exe     -Times 0 -Exactly
+            Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work' }
+        }
+    }
+
+    It 'stops when more than one ZIP in Downloads matches' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Mock Get-ChildItem {
+                [pscustomobject]@{ FullName = '/tmp/Downloads/WindowsDefenderATPOnboardingPackage.zip' }
+                [pscustomobject]@{ FullName = '/tmp/Downloads/GatewayWindowsDefenderATPOnboardingPackage.zip' }
+            } -ParameterFilter { $Filter -like '*.zip' }
+
+            { Invoke-DefenderDcOnboarding -Confirm:$false } | Should -Throw -ExpectedMessage '*-OnboardingScript*'
+
+            Should -Invoke New-DcProtectedDirectory -Times 0 -Exactly
+            Should -Invoke cmd.exe                  -Times 0 -Exactly
+        }
+    }
+
+    It 'stops when the ZIP does not hold exactly one onboarding script (<Count>)' -TestCases @(
+        @{ Count = 0 }
+        @{ Count = 2 }
+    ) {
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Count = $Count } {
+            param($Count)
+            if ($Count -eq 0) {
+                Mock Get-ChildItem { } -ParameterFilter { $Filter -like '*.cmd' }
+            } else {
+                Mock Get-ChildItem {
+                    [pscustomobject]@{ FullName = '/tmp/onboarding-work/extracted/WindowsDefenderATPLocalOnboardingScript.cmd' }
+                    [pscustomobject]@{ FullName = '/tmp/onboarding-work/extracted/other/WindowsDefenderATPOnboardingScript.cmd' }
+                } -ParameterFilter { $Filter -like '*.cmd' }
+            }
+
+            { Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -Confirm:$false } |
+                Should -Throw -ExpectedMessage '*exactly one*'
+
+            Should -Invoke cmd.exe     -Times 0 -Exactly
+            Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work' }
+        }
+    }
+
+    It 'reports an OrgId that is not the expected one as one more failed check' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            $match = Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedOrgId 'org-one' -Confirm:$false
+            $other = Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedOrgId 'org-two' -Confirm:$false
+
+            $match.OrgId    | Should -Be 'org-one'
+            $other.Failures | Should -Be ($match.Failures + 1)
+        }
+    }
+
+    It 'copies and runs nothing under -WhatIf, and still compares the SHA-256' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            { Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedSha256 ('B2' * 32) -WhatIf } |
+                Should -Throw -ExpectedMessage '*Nothing was run*'
+
+            Should -Invoke New-DcProtectedDirectory -Times 0 -Exactly
+            Should -Invoke Copy-Item                -Times 0 -Exactly
+            Should -Invoke cmd.exe                  -Times 0 -Exactly
         }
     }
 }
