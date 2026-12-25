@@ -232,7 +232,8 @@ Describe 'Invoke-DefenderDcOnboarding package handling' {
     ) {
         InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Extension = $Extension } {
             param($Extension)
-            { Invoke-DefenderDcOnboarding -OnboardingScript "/tmp/onboarding.$Extension" -ExpectedSha256 ('B2' * 32) -Confirm:$false } |
+            $source = "/tmp/onboarding.$Extension"
+            { Invoke-DefenderDcOnboarding -OnboardingScript $source -ExpectedSha256 ('B2' * 32) -Confirm:$false } |
                 Should -Throw -ExpectedMessage '*Nothing was run*'
 
             Should -Invoke Expand-Archive -Times 0 -Exactly
