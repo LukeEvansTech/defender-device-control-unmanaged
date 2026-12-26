@@ -18,27 +18,34 @@ prompt.
 
 The default policy this runbook applies is:
 
-| Action | Removable storage | Optical (CD/DVD) | WPD (phones, cameras) |
-|---|---|---|---|
-| **Read** | Allow | Allow | Allow |
-| **Write** | Deny | Deny | Deny |
-| **Execute** | Deny | Deny | n/a |
+| Action      | Removable storage | Optical (CD/DVD) | WPD (phones, cameras) |
+| ----------- | ----------------- | ---------------- | --------------------- |
+| **Read**    | Allow             | Allow            | Allow                 |
+| **Write**   | Deny              | Deny             | Deny                  |
+| **Execute** | Deny              | Deny             | n/a                   |
 
 Read stays open so existing workflows that consume files from USB are
 not disrupted. Write and execute are denied so the box cannot be used
 to exfiltrate data or run an untrusted binary off removable media.
 This is the most common "lock down USB" baseline.
 
+Removable storage means disks that report to Windows as Removable, such
+as USB sticks. USB disks that report as Fixed, as some external HDDs
+do, are not covered: read, write and execute all stay open on them. To
+see how an attached disk reports, look at the `DriveType` column of
+`Get-Volume`. This module has no rule for Fixed disks today -- see
+[Disks that report as Fixed](howto/extend-device-categories.md#disks-that-report-as-fixed).
+
 ## Pre-requisites
 
 Before you start, confirm all four conditions on the target box:
 
-| Check | How | Required value |
-|---|---|---|
-| Windows edition | `Get-ComputerInfo \| Select-Object WindowsProductName` | Windows 11 (or 10) **Enterprise** |
-| PowerShell version | `$PSVersionTable.PSVersion` | 5.1 or later |
-| MDE attach | `Get-Service Sense` | Status `Running`, StartType `Automatic` |
-| Running elevated | Title bar of the prompt | Says "Administrator" |
+| Check              | How                                                    | Required value                          |
+| ------------------ | ------------------------------------------------------ | --------------------------------------- |
+| Windows edition    | `Get-ComputerInfo \| Select-Object WindowsProductName` | Windows 11 (or 10) **Enterprise**       |
+| PowerShell version | `$PSVersionTable.PSVersion`                            | 5.1 or later                            |
+| MDE attach         | `Get-Service Sense`                                    | Status `Running`, StartType `Automatic` |
+| Running elevated   | Title bar of the prompt                                | Says "Administrator"                    |
 
 If MDE attach is missing, complete onboarding first --
 [Onboard to MDE](howto/onboard-to-mde.md) -- then come back. Registry
@@ -58,7 +65,7 @@ Install-Module -Name DefenderDeviceControlUnmanaged -Scope CurrentUser
 Import-Module DefenderDeviceControlUnmanaged
 ```
 
-**B. Clone the repo and import locally (air-gapped or Gallery-blocked):**
+**B. Clone the repository and import locally (air-gapped or Gallery-blocked):**
 
 ```powershell
 git clone https://github.com/LukeEvansTech/defender-device-control-unmanaged.git
@@ -105,7 +112,7 @@ master toggle only flips after all policy paths are in place), runs
 `gpupdate /force`, and reports the resulting `DeviceControlState`.
 Expected last line:
 
-```
+```text
 [OK] Audit policy applied. DeviceControlState=Audit
 ```
 
@@ -134,7 +141,7 @@ the rules XML registered: `PolicyRules.Enforce.xml` (entries marked
 `Deny`) instead of `PolicyRules.Audit.xml` (entries marked
 `AuditAllowed`). Expected last line:
 
-```
+```text
 [OK] Enforce policy applied. DeviceControlState=Enforce
 ```
 
@@ -149,7 +156,8 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 Every line should print `[PASS]`; exit code 0 means the policy is
 correctly applied. This is suitable for CI / scripted verification.
 
-Dynamic check (real USB stick on the box):
+Dynamic check (real USB stick on the box, one that reports as
+Removable):
 
 1. Unplug the stick if it's already mounted (existing handles keep
    the pre-Enforce policy until they close).
@@ -163,7 +171,7 @@ Dynamic check (real USB stick on the box):
 Expected: `UnauthorizedAccessException: The media is write protected.`
 Also surfaces as a "Write protected" toast from Windows Security.
 
-4. Try a read:
+Then try a read:
 
 ```powershell
 Get-ChildItem E:\
