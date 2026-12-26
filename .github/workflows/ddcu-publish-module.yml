@@ -3,7 +3,6 @@ name: Publish Module
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,6 +19,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history, so that the next step can compare the tag with main.
+          fetch-depth: 0
+
+      - name: Require a version tag on main
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -cnotlike 'refs/tags/v*') {
+            throw "This job runs only for a v* tag, not for '$env:GITHUB_REF'."
+          }
+          # Exit code 0: on main. 1: not on main. Anything else: Git failed.
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) {
+            throw "The commit of '$env:GITHUB_REF' is not on main (git exit code $LASTEXITCODE)."
+          }
 
       - name: Verify manifest is valid
         shell: pwsh
