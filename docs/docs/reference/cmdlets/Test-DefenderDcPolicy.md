@@ -1,31 +1,42 @@
 # Test-DefenderDcPolicy
 
 ## SYNOPSIS
+
 Verify the Defender Device Control policy state on this machine.
 
 ## SYNTAX
 
-```
+```text
 Test-DefenderDcPolicy [[-ExpectMode] <String>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
+
 Reads registry + Defender engine state, prints PASS/FAIL per check,
 returns boolean (true if all checks passed).
 Prints a dynamic-test
 recipe the operator can drive with a real USB stick.
 
+For Audit and Enforce, one check per registered XML file reads the
+permissions of the file and its folder.
+It passes when only administrators and SYSTEM can change them.
+Otherwise a warning names the account and the path.
+An administrator who runs the cmdlet counts too, so a module installed with
+`-Scope CurrentUser` passes for that user.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
-```
+
+```powershell
 Test-DefenderDcPolicy -ExpectMode Audit
 ```
 
 Verify policy is in Audit mode and the engine has consumed it.
 
 ### EXAMPLE 2
-```
+
+```powershell
 Test-DefenderDcPolicy -ExpectMode Off
 ```
 
@@ -34,6 +45,7 @@ Verify the policy has been fully removed.
 ## PARAMETERS
 
 ### -ExpectMode
+
 Audit, Enforce, or Off.
 The state we expect to find.
 Default Audit.
@@ -51,6 +63,7 @@ Accept wildcard characters: False
 ```
 
 ### -ProgressAction
+
 {{ Fill ProgressAction Description }}
 
 ```yaml
@@ -66,6 +79,7 @@ Accept wildcard characters: False
 ```
 
 ### CommonParameters
+
 This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
@@ -73,9 +87,9 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## OUTPUTS
 
 ### System.Boolean
+
 ## NOTES
 
 ## RELATED LINKS
 
 [https://lukeevanstech.github.io/defender-device-control-unmanaged/](https://lukeevanstech.github.io/defender-device-control-unmanaged/)
-

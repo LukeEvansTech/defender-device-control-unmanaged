@@ -1,19 +1,21 @@
 # Set-DefenderDcPolicy
 
 ## SYNOPSIS
+
 Apply or remove the Defender Device Control read-only USB policy on an
 unmanaged Windows 11 device, using the canonical Local GPO registry
 surface (file-path REG_SZ + XML, per WindowsDefender.admx).
 
 ## SYNTAX
 
-```
+```text
 Set-DefenderDcPolicy [-Mode] <String> [[-GroupsXmlPath] <String>] [[-RulesXmlPath] <String>]
  [-SkipMpCmdRunValidation] [-SkipGpUpdate] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
  [<CommonParameters>]
 ```
 
 ## DESCRIPTION
+
 Writes 5 registry values under HKLM\SOFTWARE\Policies\Microsoft\Windows
 Defender\...
 that point Defender at policy XMLs describing the device
@@ -31,28 +33,34 @@ requires Microsoft Defender for Endpoint).
 ## EXAMPLES
 
 ### EXAMPLE 1
-```
+
+```powershell
 Set-DefenderDcPolicy -Mode Audit -WhatIf
 ```
 
 Preview the planned registry writes without applying.
 
 ### EXAMPLE 2
-```
+
+```powershell
 Set-DefenderDcPolicy -Mode Enforce
 ```
 
 Apply policy in Enforce mode.
 
 ### EXAMPLE 3
-```
-Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\MyPolicy\Groups.xml' -RulesXmlPath 'C:\MyPolicy\Rules.xml'
+
+```powershell
+Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' -RulesXmlPath 'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
 Deploy a custom policy XML pair.
+Keep the files in a folder that only
+administrators can change, such as a folder under `C:\Program Files`.
 
 ### EXAMPLE 4
-```
+
+```powershell
 Set-DefenderDcPolicy -Mode Off
 ```
 
@@ -61,6 +69,7 @@ Remove the policy entirely.
 ## PARAMETERS
 
 ### -Mode
+
 Audit (log without block), Enforce (block + log), or Off (remove policy).
 
 ```yaml
@@ -76,6 +85,7 @@ Accept wildcard characters: False
 ```
 
 ### -GroupsXmlPath
+
 Optional absolute path to a PolicyGroups.xml.
 Defaults to the shipped
 starter XML.
@@ -93,6 +103,7 @@ Accept wildcard characters: False
 ```
 
 ### -RulesXmlPath
+
 Optional absolute path to a PolicyRules.\<Mode\>.xml.
 Defaults to the
 shipped starter XML matching the selected -Mode.
@@ -110,6 +121,7 @@ Accept wildcard characters: False
 ```
 
 ### -SkipMpCmdRunValidation
+
 Skip the engine-side XML preflight via MpCmdRun.exe -DeviceControl
 -TestPolicyXml.
 Off by default - validation recommended.
@@ -127,6 +139,7 @@ Accept wildcard characters: False
 ```
 
 ### -SkipGpUpdate
+
 Skip the trailing gpupdate /force.
 gpupdate is the canonical trigger
 that makes Defender consume the policy.
@@ -147,6 +160,7 @@ Accept wildcard characters: False
 ```
 
 ### -WhatIf
+
 Shows what would happen if the cmdlet runs.
 The cmdlet is not run.
 
@@ -163,6 +177,7 @@ Accept wildcard characters: False
 ```
 
 ### -Confirm
+
 Prompts you for confirmation before running the cmdlet.
 
 ```yaml
@@ -178,6 +193,7 @@ Accept wildcard characters: False
 ```
 
 ### -ProgressAction
+
 {{ Fill ProgressAction Description }}
 
 ```yaml
@@ -193,6 +209,7 @@ Accept wildcard characters: False
 ```
 
 ### CommonParameters
+
 This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
@@ -204,4 +221,3 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## RELATED LINKS
 
 [https://lukeevanstech.github.io/defender-device-control-unmanaged/](https://lukeevanstech.github.io/defender-device-control-unmanaged/)
-

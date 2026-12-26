@@ -30,12 +30,15 @@ sequenceDiagram
 
 ## Step 1: Copy the starter XML to a working location
 
-The shipped XMLs live inside the module. Copy them to a location you own before editing.
+The shipped XMLs live inside the module. Copy them to a folder that only administrators can
+change, such as a new folder under `C:\Program Files`. Run the commands in an elevated session,
+and open the editor in Steps 2 and 3 as administrator too.
 
 ```powershell
 $src = (Get-Module DefenderDeviceControlUnmanaged -ListAvailable | Select-Object -First 1).ModuleBase
-Copy-Item "$src\policy\PolicyGroups.xml"      C:\MyPolicy\Groups.xml
-Copy-Item "$src\policy\PolicyRules.Enforce.xml" C:\MyPolicy\Rules.xml
+New-Item -ItemType Directory -Path 'C:\Program Files\MyPolicy' -Force
+Copy-Item "$src\policy\PolicyGroups.xml"        'C:\Program Files\MyPolicy\Groups.xml'
+Copy-Item "$src\policy\PolicyRules.Enforce.xml" 'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
 If you want an Audit rule set as the base, copy `PolicyRules.Audit.xml` instead.
@@ -44,8 +47,9 @@ If you want an Audit rule set as the base, copy `PolicyRules.Audit.xml` instead.
 
 ## Step 2: Add a new `<Group>` to Groups.xml
 
-Open `C:\MyPolicy\Groups.xml` in an editor. The existing groups use `MatchType=MatchAny`
-and a single `<PrimaryId>` child. Add a second group below the three existing ones.
+Open `C:\Program Files\MyPolicy\Groups.xml` in an editor. The existing groups use
+`MatchType=MatchAny` and a single `<PrimaryId>` child. Add a second group below the three
+existing ones.
 
 The recognised `PrimaryId` values are:
 
@@ -89,7 +93,7 @@ Each child is evaluated as an OR when `MatchType=MatchAny`.
 
 ## Step 3: Add a matching `<PolicyRule>` to Rules.xml
 
-Open `C:\MyPolicy\Rules.xml`. Add a rule that references the new group GUID via
+Open `C:\Program Files\MyPolicy\Rules.xml`. Add a rule that references the new group GUID via
 `<IncludedIdList>`. Use the same GUID you assigned in Step 2.
 
 ```xml
@@ -135,8 +139,8 @@ Validate before writing anything to the registry. See
 [Validate custom XML](validate-custom-xml.md) for full detail on what each layer checks.
 
 ```powershell
-Test-DefenderDcPolicyXml -Path C:\MyPolicy\Groups.xml -Kind Groups
-Test-DefenderDcPolicyXml -Path C:\MyPolicy\Rules.xml  -Kind Rules
+Test-DefenderDcPolicyXml -Path 'C:\Program Files\MyPolicy\Groups.xml' -Kind Groups
+Test-DefenderDcPolicyXml -Path 'C:\Program Files\MyPolicy\Rules.xml'  -Kind Rules
 ```
 
 Both must return `True`. If either returns `False`, the `Write-Error` output tells you
@@ -148,8 +152,8 @@ exactly which constraint failed.
 
 ```powershell
 Set-DefenderDcPolicy -Mode Enforce `
-    -GroupsXmlPath C:\MyPolicy\Groups.xml `
-    -RulesXmlPath  C:\MyPolicy\Rules.xml
+    -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' `
+    -RulesXmlPath  'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
 The cmdlet re-validates, removes any prior policy state, writes the 5 registry values,
@@ -166,6 +170,11 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 
 All static checks should report PASS. The engine's `DeviceControlState` must not be
 `Disabled` and `DeviceControlPoliciesLastUpdated` must be a date after the epoch sentinel.
+
+From the first version after 1.0.1, two of the checks pass only when administrators and
+SYSTEM are the only accounts that can change the registered XML files and their folder. If
+one of them reports FAIL, a warning names the account and the path. Copy the files to a
+folder as in Step 1, check their content, and run Step 5 again with the new paths.
 
 ---
 

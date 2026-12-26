@@ -31,7 +31,9 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
                 [string] $GroupsXmlPath,
                 [string] $RulesXmlPath,
                 [string] $SecuredClasses,
-                [string] $ExpectMode = 'Enforce'
+                [string] $ExpectMode = 'Enforce',
+                # File path -> 'open' or 'unreadable'. Any other file is admin-only.
+                [hashtable] $FileAccess = @{}
             )
             $values = @{
                 DeviceControlEnabled        = 1
@@ -40,9 +42,10 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
                 PolicyGroups                = $GroupsXmlPath
                 PolicyRules                 = $RulesXmlPath
             }
-            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Values = $values; Mode = $ExpectMode } {
-                param($Values, $Mode)
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Values = $values; Mode = $ExpectMode; FileAccess = $FileAccess } {
+                param($Values, $Mode, $FileAccess)
                 $script:TestRegistryValues = $Values
+                $script:TestFileAccess = $FileAccess
                 Mock Get-DcComputerStatus {
                     [pscustomobject]@{
                         AMServiceEnabled                 = $true
@@ -52,6 +55,10 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
                     }
                 }
                 Mock Get-DcRegistryValue { $script:TestRegistryValues[$Name] }
+                Mock Test-DcAdminOnlyPath {
+                    if ($script:TestFileAccess[$Path] -eq 'unreadable') { throw 'access list not readable' }
+                    $script:TestFileAccess[$Path] -ne 'open'
+                }
 
                 Test-DefenderDcPolicy -ExpectMode $Mode
             }
@@ -104,6 +111,17 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
     It 'fails a policy without a rule' {
         $rules = Save-PolicyXml -Name 'Rules.xml' -Text '<PolicyRules></PolicyRules>'
         Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $rules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+
+    It 'returns false and does not throw when the access list of the <file> file is <access>' -ForEach @(
+        @{ File = 'Groups'; Access = 'open' }
+        @{ File = 'Groups'; Access = 'unreadable' }
+        @{ File = 'Rules'; Access = 'open' }
+        @{ File = 'Rules'; Access = 'unreadable' }
+    ) {
+        $path = if ($File -eq 'Groups') { $ShippedGroups } else { $ShippedRules }
+        Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $ShippedRules -SecuredClasses $DefaultClasses -FileAccess @{ $path = $Access } |
             Should -BeFalse
     }
 
