@@ -72,6 +72,15 @@ Choose a new GUID for `Id`. You can generate one with `[System.Guid]::NewGuid()`
 PowerShell. The GUID must be wrapped in curly braces and must not clash with any
 existing group GUID.
 
+The printer example needs a module version later than 1.0.1. From that version on,
+`Set-DefenderDcPolicy` adds `PrinterDevices` to the `SecuredDevicesConfiguration` registry
+value when a group names it, and `Test-DefenderDcPolicy` expects it there. To see the
+installed version:
+
+```powershell
+(Get-Module DefenderDeviceControlUnmanaged -ListAvailable | Select-Object -First 1).Version
+```
+
 To match multiple descriptors in one group -- for example a vendor-specific device ID
 alongside a PrimaryId -- add additional child elements inside `<DescriptorIdList>`.
 Each child is evaluated as an OR when `MatchType=MatchAny`.
@@ -180,9 +189,9 @@ lists the descriptors a group can use:
   `PID` and `VID_PID` identify a device, a model or a vendor, not a media type.
 
 The reference also says that when device types are configured, device control ignores
-requests to other device families. This module configures three: `RemovableMediaDevices`,
-`CdRomDevices` and `WpdDevices`. A group built on another descriptor may therefore have no
-effect on a disk outside those families.
+requests to other device families. This module always configures `RemovableMediaDevices`,
+`CdRomDevices` and `WpdDevices`, and adds `PrinterDevices` when a group names it. A group
+built on another descriptor may therefore have no effect on a disk outside those families.
 
 No such group has been tested with this module. If you try one, use a test machine and
 start from the Audit rule set, and check that it matches no internal disk.

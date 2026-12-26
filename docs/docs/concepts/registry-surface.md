@@ -26,19 +26,22 @@ All five values live under one parent key:
 
 `HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\`
 
-| Subkey | Value name | Type | Value |
-|--------|------------|------|-------|
-| `Features` | `DeviceControlEnabled` | REG_DWORD | `1` |
-| `Device Control` | `DefaultEnforcement` | REG_DWORD | `1` (Allow) |
-| `Device Control` | `SecuredDevicesConfiguration` | REG_SZ | `RemovableMediaDevices|CdRomDevices|WpdDevices` |
-| `Device Control\Policy Groups` | `PolicyGroups` | REG_SZ | Absolute path to `PolicyGroups.xml` |
-| `Device Control\Policy Rules` | `PolicyRules` | REG_SZ | Absolute path to `PolicyRules.<Mode>.xml` |
+| Subkey                         | Value name                    | Type      | Value                                     |
+| ------------------------------ | ----------------------------- | --------- | ----------------------------------------- |
+| `Features`                     | `DeviceControlEnabled`        | REG_DWORD | `1`                                       |
+| `Device Control`               | `DefaultEnforcement`          | REG_DWORD | `1` (Allow)                               |
+| `Device Control`               | `SecuredDevicesConfiguration` | REG_SZ    | List of device classes, see below         |
+| `Device Control\Policy Groups` | `PolicyGroups`                | REG_SZ    | Absolute path to `PolicyGroups.xml`       |
+| `Device Control\Policy Rules`  | `PolicyRules`                 | REG_SZ    | Absolute path to `PolicyRules.<Mode>.xml` |
 
 `DefaultEnforcement=1` means Allow by default -- devices not matched by
 any group/rule entry are permitted. `SecuredDevicesConfiguration` lists
-the device classes the engine monitors; the three values shown cover
+the device classes the engine monitors. For the shipped policy it is
+`RemovableMediaDevices|CdRomDevices|WpdDevices`. These three cover
 removable disks (USB sticks), optical media (CD/DVD), and Windows
-Portable Devices (cameras, phones via MTP).
+Portable Devices (cameras, phones via MTP). They are always in the list.
+When a group in the Groups XML names `PrinterDevices` as its `PrimaryId`,
+that class is added at the end.
 
 ## Why DeviceControlEnabled is written last
 

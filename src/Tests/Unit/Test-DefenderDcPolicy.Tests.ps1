@@ -7,6 +7,113 @@ AfterAll {
     Remove-Module DefenderDeviceControlUnmanaged -Force -ErrorAction SilentlyContinue
 }
 
+Describe 'Test-DefenderDcPolicy compares with the registered policy' {
+    BeforeAll {
+        $script:DefaultClasses = 'RemovableMediaDevices|CdRomDevices|WpdDevices'
+        $script:PolicyDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged\policy'))
+        $script:ShippedGroups = Join-Path $PolicyDir 'PolicyGroups.xml'
+        $script:ShippedRules = Join-Path $PolicyDir 'PolicyRules.Enforce.xml'
+
+        $script:PrinterGroup = '<Group Id="{a1b2c3d4-0000-0000-0000-000000000001}" Type="Device"><MatchType>MatchAny</MatchType><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group>'
+        $script:PrinterRule = '<PolicyRule Id="{a1b2c3d4-0000-0000-0000-000000000002}"><Entry Id="{a1b2c3d4-0000-0000-0000-000000000003}"><Type>Deny</Type><Options>0</Options><AccessMask>64</AccessMask></Entry></PolicyRule>'
+
+        function Save-PolicyXml {
+            param([string] $Name, [string] $Text)
+            $path = Join-Path $TestDrive $Name
+            [System.IO.File]::WriteAllText($path, $Text)
+            $path
+        }
+
+        # Runs the cmdlet with a healthy engine and the given policy in the registry,
+        # so that only the policy decides the result.
+        function Get-PolicyTestResult {
+            param(
+                [string] $GroupsXmlPath,
+                [string] $RulesXmlPath,
+                [string] $SecuredClasses,
+                [string] $ExpectMode = 'Enforce'
+            )
+            $values = @{
+                DeviceControlEnabled        = 1
+                DefaultEnforcement          = 1
+                SecuredDevicesConfiguration = $SecuredClasses
+                PolicyGroups                = $GroupsXmlPath
+                PolicyRules                 = $RulesXmlPath
+            }
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Values = $values; Mode = $ExpectMode } {
+                param($Values, $Mode)
+                $script:TestRegistryValues = $Values
+                Mock Get-DcComputerStatus {
+                    [pscustomobject]@{
+                        AMServiceEnabled                 = $true
+                        AntivirusEnabled                 = $true
+                        DeviceControlState               = 'Enabled'
+                        DeviceControlPoliciesLastUpdated = [datetime]'2026-01-01'
+                    }
+                }
+                Mock Get-DcRegistryValue { $script:TestRegistryValues[$Name] }
+
+                Test-DefenderDcPolicy -ExpectMode $Mode
+            }
+        }
+    }
+
+    It 'passes the shipped policy with the three default classes in <mode> mode' -ForEach @(
+        @{ Mode = 'Audit' }
+        @{ Mode = 'Enforce' }
+    ) {
+        $rules = Join-Path $PolicyDir "PolicyRules.$Mode.xml"
+        Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $rules -SecuredClasses $DefaultClasses -ExpectMode $Mode |
+            Should -BeTrue
+    }
+
+    It 'fails the shipped policy when the registered classes are <secured>' -ForEach @(
+        @{ Secured = 'RemovableMediaDevices|CdRomDevices' }
+        @{ Secured = 'RemovableMediaDevices|CdRomDevices|WpdDevices|PrinterDevices' }
+    ) {
+        Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $ShippedRules -SecuredClasses $Secured |
+            Should -BeFalse
+    }
+
+    It 'gives <expected> for the shipped policy plus a printer group and rule when the registered classes are <secured>' -ForEach @(
+        @{ Secured = 'RemovableMediaDevices|CdRomDevices|WpdDevices|PrinterDevices'; Expected = $true }
+        @{ Secured = 'RemovableMediaDevices|CdRomDevices|WpdDevices'; Expected = $false }
+    ) {
+        $groupsText = [System.IO.File]::ReadAllText($ShippedGroups).Replace('</Groups>', "$PrinterGroup</Groups>")
+        $rulesText = [System.IO.File]::ReadAllText($ShippedRules).Replace('</PolicyRules>', "$PrinterRule</PolicyRules>")
+        $groups = Save-PolicyXml -Name 'Groups.xml' -Text $groupsText
+        $rules = Save-PolicyXml -Name 'Rules.xml' -Text $rulesText
+        Get-PolicyTestResult -GroupsXmlPath $groups -RulesXmlPath $rules -SecuredClasses $Secured |
+            Should -Be $Expected
+    }
+
+    It 'passes a policy with one rule and one group that has no PrimaryId' {
+        $group = '<Group Id="{a1b2c3d4-0000-0000-0000-000000000004}"><DescriptorIdList><VID_PID>1234_5678</VID_PID></DescriptorIdList></Group>'
+        $groups = Save-PolicyXml -Name 'Groups.xml' -Text "<Groups>$group</Groups>"
+        $rules = Save-PolicyXml -Name 'Rules.xml' -Text "<PolicyRules>$PrinterRule</PolicyRules>"
+        Get-PolicyTestResult -GroupsXmlPath $groups -RulesXmlPath $rules -SecuredClasses $DefaultClasses |
+            Should -BeTrue
+    }
+
+    It 'fails a policy without a group' {
+        $groups = Save-PolicyXml -Name 'Groups.xml' -Text '<Groups></Groups>'
+        Get-PolicyTestResult -GroupsXmlPath $groups -RulesXmlPath $ShippedRules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+
+    It 'fails a policy without a rule' {
+        $rules = Save-PolicyXml -Name 'Rules.xml' -Text '<PolicyRules></PolicyRules>'
+        Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $rules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+
+    It 'returns false and does not throw for a group with an unknown PrimaryId' {
+        $groups = Save-PolicyXml -Name 'Groups.xml' -Text "<Groups>$($PrinterGroup.Replace('PrinterDevices', 'OtherDevices'))</Groups>"
+        Get-PolicyTestResult -GroupsXmlPath $groups -RulesXmlPath $ShippedRules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+}
+
 Describe 'Test-DefenderDcPolicy' {
     It 'has -ExpectMode parameter with ValidateSet Audit, Enforce, Off' {
         $cmd = Get-Command Test-DefenderDcPolicy
