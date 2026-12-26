@@ -57,6 +57,8 @@ function Invoke-DefenderDcUsbTest {
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/howto/run-end-to-end-test/
 #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+        Justification = 'Interactive cmdlet: prints a coloured report for the operator and returns a result object.')]
     [CmdletBinding(SupportsShouldProcess = $true)]
     [OutputType('DefenderDeviceControlUnmanaged.UsbTestResult')]
     param(
@@ -238,7 +240,7 @@ function Invoke-DefenderDcUsbTest {
         # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
         # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
         # finally block must clean up regardless; swallow the benign case.
-        try { Stop-Transcript | Out-Null } catch { }
+        try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
     }
 
     [pscustomobject]@{

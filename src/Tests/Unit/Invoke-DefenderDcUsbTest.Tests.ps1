@@ -4,10 +4,18 @@ BeforeAll {
 
     InModuleScope DefenderDeviceControlUnmanaged {
         if (-not (Get-Command Get-Service -ErrorAction SilentlyContinue)) {
-            function global:Get-Service { param($Name, [switch]$ErrorAction) }
+            function global:Get-Service {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '',
+                    Justification = 'Signature-only stub; parameters exist so the module call binds.')]
+                param($Name, [switch]$ErrorAction)
+            }
         }
         if (-not (Get-Command Get-WinEvent -ErrorAction SilentlyContinue)) {
-            function global:Get-WinEvent { param($LogName, $MaxEvents, [switch]$ErrorAction) }
+            function global:Get-WinEvent {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '',
+                    Justification = 'Signature-only stub; parameters exist so the module call binds.')]
+                param($LogName, $MaxEvents, [switch]$ErrorAction)
+            }
         }
         if (-not (Get-Command Update-MpSignature -ErrorAction SilentlyContinue)) {
             function global:Update-MpSignature {
