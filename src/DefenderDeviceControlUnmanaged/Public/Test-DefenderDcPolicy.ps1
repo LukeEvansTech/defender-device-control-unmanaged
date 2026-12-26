@@ -24,6 +24,8 @@ function Test-DefenderDcPolicy {
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/
 #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+        Justification = 'Interactive check: prints a coloured report for the operator and returns only the boolean.')]
     [CmdletBinding()]
     [OutputType([bool])]
     param(
@@ -75,9 +77,15 @@ function Test-DefenderDcPolicy {
             $defEnf -eq 1
         } 'must be 1' $failureRef
 
-        Write-DcCheckResult 'SecuredDevicesConfiguration scopes Removable + CdRom + Wpd' {
-            $secured -eq 'RemovableMediaDevices|CdRomDevices|WpdDevices'
-        } 'must be exactly "RemovableMediaDevices|CdRomDevices|WpdDevices"' $failureRef
+        Write-DcCheckResult 'SecuredDevicesConfiguration matches the registered Policy Groups XML' {
+            $expected = $script:DcSecuredClasses
+            if (-not [string]::IsNullOrEmpty($groupsXml) -and -not [string]::IsNullOrEmpty($rulesXml)) {
+                # Set-DefenderDcPolicy writes the value that this function builds.
+                $manifest = Get-DcRegistryManifest -GroupsXmlPath $groupsXml -RulesXmlPath $rulesXml
+                $expected = ($manifest | Where-Object Name -EQ 'SecuredDevicesConfiguration').Value
+            }
+            $secured -eq $expected
+        } "must be '$script:DcSecuredClasses', then any other class that a group names as PrimaryId" $failureRef
 
         Write-DcCheckResult 'Policy Groups\PolicyGroups REG_SZ exists' {
             -not [string]::IsNullOrEmpty($groupsXml)
@@ -87,10 +95,10 @@ function Test-DefenderDcPolicy {
             -not [string]::IsNullOrEmpty($groupsXml) -and (Test-Path -LiteralPath $groupsXml -PathType Leaf)
         } 'file at the registered path must exist' $failureRef
 
-        Write-DcCheckResult 'Policy Groups XML parses as 3 Group records' {
+        Write-DcCheckResult 'Policy Groups XML parses with at least one Group' {
             if ([string]::IsNullOrEmpty($groupsXml) -or -not (Test-Path -LiteralPath $groupsXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $groupsXml).Count -eq 3
-        } 'must contain exactly 3 <Group> elements' $failureRef
+            @(Read-DcPolicyXml -Path $groupsXml).Count -ge 1
+        } 'must contain at least one <Group> element' $failureRef
 
         Write-DcCheckResult 'Policy Rules\PolicyRules REG_SZ exists' {
             -not [string]::IsNullOrEmpty($rulesXml)
@@ -100,10 +108,10 @@ function Test-DefenderDcPolicy {
             -not [string]::IsNullOrEmpty($rulesXml) -and (Test-Path -LiteralPath $rulesXml -PathType Leaf)
         } 'file at the registered path must exist' $failureRef
 
-        Write-DcCheckResult 'Policy Rules XML parses as 3 PolicyRule records' {
+        Write-DcCheckResult 'Policy Rules XML parses with at least one PolicyRule' {
             if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $rulesXml).Count -eq 3
-        } 'must contain exactly 3 <PolicyRule> elements' $failureRef
+            @(Read-DcPolicyXml -Path $rulesXml).Count -ge 1
+        } 'must contain at least one <PolicyRule> element' $failureRef
 
         $expectedType = if ($ExpectMode -eq 'Audit') { 'AuditAllowed' } else { 'Deny' }
         Write-DcCheckResult "Rules XML uses Entry Type=$expectedType (matches ExpectMode)" {
