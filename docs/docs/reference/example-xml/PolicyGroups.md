@@ -16,7 +16,7 @@ walkthrough.
 ```xml
 <Groups>
   <Group Id="{18c18655-7803-4235-a811-3da676a1f197}" Type="Device">
-    <Name>Removable storage (USB sticks, external HDDs)</Name>
+    <Name>Removable storage (disks that report as Removable)</Name>
     <MatchType>MatchAny</MatchType>
     <DescriptorIdList>
       <PrimaryId>RemovableMediaDevices</PrimaryId>
@@ -55,7 +55,7 @@ rejects any file whose root element is not exactly `<Groups>` (checked by layer 
 
 ```xml
 <Group Id="{18c18655-7803-4235-a811-3da676a1f197}" Type="Device">
-  <Name>Removable storage (USB sticks, external HDDs)</Name>
+  <Name>Removable storage (disks that report as Removable)</Name>
   <MatchType>MatchAny</MatchType>
   <DescriptorIdList>
     <PrimaryId>RemovableMediaDevices</PrimaryId>
@@ -63,7 +63,7 @@ rejects any file whose root element is not exactly `<Groups>` (checked by layer 
 </Group>
 ```
 
-- **Id**: A unique GUID in curly braces. The rules file references this GUID in
+- **`Id`**: A unique GUID in curly braces. The rules file references this GUID in
   `<GroupId>`. Do not reuse GUIDs across groups.
 - **Type="Device"**: The only type in use for device-class policies. Left as a fixed
   attribute.
@@ -73,9 +73,12 @@ rejects any file whose root element is not exactly `<Groups>` (checked by layer 
   `<DescriptorIdList>` match. With a single descriptor this is equivalent to an exact
   match.
 - **PrimaryId=RemovableMediaDevices**: The Defender Device Control primary descriptor
-  for the removable disk bus class. This covers USB flash drives, USB-attached hard
-  drives, and SD card readers. It does not include MTP/PTP devices (phones, cameras),
-  which have their own primary descriptor.
+  for disks that report as Removable. This covers USB flash drives, SD card readers, and
+  the USB-attached hard drives that report as Removable. It does not cover USB disks that
+  report as Fixed, as some external hard drives do -- see
+  [Disks that report as Fixed](../../howto/extend-device-categories.md#disks-that-report-as-fixed).
+  It does not include MTP/PTP devices (phones, cameras), which have their own primary
+  descriptor.
 
 ---
 
@@ -92,7 +95,7 @@ rejects any file whose root element is not exactly `<Groups>` (checked by layer 
 ```
 
 - **PrimaryId=WpdDevices**: Matches devices that communicate over the Windows Portable
-  Devices (WPD) / Media Transfer Protocol (MTP) stack. This includes smartphones,
+  Devices (WPD) / Media Transfer Protocol (MTP) stack. This includes phones,
   digital cameras, and media players. These devices do not appear as drive letters;
   they are accessed via the WPD API or Windows Explorer's "portable device" node.
 - The `AccessMask` on the corresponding rule uses values 48 (MTP Send + File Execute)
