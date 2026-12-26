@@ -61,3 +61,93 @@ Describe 'Get-DcRegistryManifest (GPO file-path schema)' {
         $s.Value | Should -Be 'RemovableMediaDevices|CdRomDevices|WpdDevices'
     }
 }
+
+Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups XML' {
+    BeforeAll {
+        $script:DefaultClasses = 'RemovableMediaDevices|CdRomDevices|WpdDevices'
+
+        # Wraps the descriptors in one <Group> each and returns the path of the file.
+        function Save-GroupsXml {
+            param([string[]] $Descriptor, [string] $Prolog = '')
+            $groups = foreach ($d in $Descriptor) {
+                '<Group Id="{0}" Type="Device"><MatchType>MatchAny</MatchType><DescriptorIdList>{1}</DescriptorIdList></Group>' -f [guid]::NewGuid().ToString('B'), $d
+            }
+            $path = Join-Path $TestDrive 'Groups.xml'
+            [System.IO.File]::WriteAllText($path, "$Prolog<Groups>$($groups -join '')</Groups>")
+            $path
+        }
+
+        function Get-SecuredClassValue {
+            param([string] $Path)
+            $m = Get-DcRegistryManifest -GroupsXmlPath $Path -RulesXmlPath 'C:\tmp\r.xml' -WarningAction SilentlyContinue
+            ($m | Where-Object Name -EQ 'SecuredDevicesConfiguration').Value
+        }
+    }
+
+    It 'gives exactly the three default classes for the shipped PolicyGroups.xml' {
+        $path = [System.IO.Path]::GetFullPath((Join-Path $ModuleRoot 'policy\PolicyGroups.xml'))
+        Test-Path -LiteralPath $path | Should -BeTrue
+        Get-SecuredClassValue -Path $path | Should -BeExactly $DefaultClasses
+    }
+
+    It 'adds PrinterDevices after the three default classes for a printer group' {
+        $path = Save-GroupsXml -Descriptor '<PrimaryId>PrinterDevices</PrimaryId>', '<PrimaryId>WpdDevices</PrimaryId>'
+        Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
+    }
+
+    It 'still produces exactly 5 writes when a class is added' {
+        $path = Save-GroupsXml -Descriptor '<PrimaryId>PrinterDevices</PrimaryId>'
+        @(Get-DcRegistryManifest -GroupsXmlPath $path -RulesXmlPath 'C:\tmp\r.xml').Count | Should -Be 5
+    }
+
+    It 'adds a class only once when several groups use it' {
+        $path = Save-GroupsXml -Descriptor '<PrimaryId>PrinterDevices</PrimaryId>', '<PrimaryId>PrinterDevices</PrimaryId>'
+        Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
+    }
+
+    It 'finds a class next to another descriptor in the same group' {
+        $path = Save-GroupsXml -Descriptor '<VID_PID>1234_5678</VID_PID><PrimaryId>PrinterDevices</PrimaryId>'
+        Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
+    }
+
+    It 'writes the listed spelling of a class, not the text of the file' {
+        $path = Save-GroupsXml -Descriptor '<PrimaryId> printerdevices </PrimaryId>'
+        Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
+    }
+
+    It 'keeps the three default classes for a group without a class name: <descriptor>' -ForEach @(
+        @{ Descriptor = '<VID_PID>1234_5678</VID_PID>' }
+        @{ Descriptor = '<PrimaryId></PrimaryId>' }
+    ) {
+        $path = Save-GroupsXml -Descriptor $Descriptor
+        Get-SecuredClassValue -Path $path | Should -BeExactly $DefaultClasses
+    }
+
+    It 'throws for a PrimaryId that is not a known class: <value>' -ForEach @(
+        @{ Value = 'OtherDevices' }
+        @{ Value = 'PrinterDevices|OtherDevices' }
+        @{ Value = 'WpdDevices|PrinterDevices' }
+        @{ Value = 'Printer Devices' }
+    ) {
+        $path = Save-GroupsXml -Descriptor "<PrimaryId>$Value</PrimaryId>"
+        { Get-DcRegistryManifest -GroupsXmlPath $path -RulesXmlPath 'C:\tmp\r.xml' } |
+            Should -Throw -ExpectedMessage '*unknown PrimaryId*'
+    }
+
+    It 'keeps the three default classes when the Groups file is missing' {
+        Get-SecuredClassValue -Path (Join-Path $TestDrive 'missing.xml') | Should -BeExactly $DefaultClasses
+    }
+
+    It 'keeps the three default classes and warns when the Groups file is not valid XML' {
+        $path = Join-Path $TestDrive 'broken.xml'
+        [System.IO.File]::WriteAllText($path, '<Groups><Group>')
+        Get-SecuredClassValue -Path $path | Should -BeExactly $DefaultClasses
+        $null = Get-DcRegistryManifest -GroupsXmlPath $path -RulesXmlPath 'C:\tmp\r.xml' -WarningVariable warnings -WarningAction SilentlyContinue
+        @($warnings).Count | Should -Be 1
+    }
+
+    It 'does not process a document type definition in the Groups file' {
+        $path = Save-GroupsXml -Prolog '<!DOCTYPE Groups [<!ENTITY c "PrinterDevices">]>' -Descriptor '<PrimaryId>&c;</PrimaryId>'
+        Get-SecuredClassValue -Path $path | Should -BeExactly $DefaultClasses
+    }
+}
