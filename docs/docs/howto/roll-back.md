@@ -84,9 +84,11 @@ Set-DefenderDcPolicy -Mode Enforce
 
 # Re-apply with custom XML
 Set-DefenderDcPolicy -Mode Enforce `
-    -GroupsXmlPath C:\MyPolicy\Groups.xml `
-    -RulesXmlPath  C:\MyPolicy\Rules.xml
+    -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' `
+    -RulesXmlPath  'C:\Program Files\MyPolicy\Rules.xml'
 ```
+
+Keep custom policy files in a folder that only administrators can change.
 
 ---
 

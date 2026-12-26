@@ -12,12 +12,14 @@ function Invoke-DefenderDcUsbTest {
 
     Phases:
       1. Pre-flight: Defender and Sense state.
-      2. Capture pre-state of DC policy.
+      2. Capture pre-state of DC policy and save its registry values. The
+         test stops here when Device Control is enabled but its mode reads
+         as 'Off'.
       3. Apply DC at -StartMode.
       4. Verify static state.
       5. Operator interactive: replug stick, attempt write, observe result.
       6. Read event-log signal (best-effort; zero events is not a failure).
-      7. Restore DC to pre-test state (unless -KeepDcApplied).
+      7. Put back the saved registry values (unless -KeepDcApplied).
 
     Requires administrator elevation.
 
@@ -31,8 +33,8 @@ function Invoke-DefenderDcUsbTest {
 
 .PARAMETER KeepDcApplied
     Switch. If set, skip the final rollback and leave DC at -StartMode after
-    the test completes. Default: rollback to whatever DC mode was active
-    before the test began.
+    the test completes. Default: put back the registry values that were
+    there before the test began.
 
 .EXAMPLE
     Invoke-DefenderDcUsbTest -Drive E:
@@ -50,7 +52,7 @@ function Invoke-DefenderDcUsbTest {
       TranscriptPath - absolute path to the per-invocation transcript log
       StartMode      - the -StartMode value the test applied ('Audit' or 'Enforce')
       EventsCaptured - [int] Defender events 1109/1110/1111 captured in the test window (informational; modern MDE routes to XDR)
-      PreTestMode    - DC mode read before -StartMode was applied (used for rollback)
+      PreTestMode    - DC mode read before -StartMode was applied
 
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/howto/run-end-to-end-test/
@@ -113,6 +115,35 @@ function Invoke-DefenderDcUsbTest {
         $preMode  = $preState.Mode
         Write-Host "  Pre-test DC mode: $preMode" -ForegroundColor DarkGray
 
+        if ($preState.FeaturesDeviceControlEnabled -eq 1 -and $preMode -eq 'Off') {
+            throw ("Invoke-DefenderDcUsbTest: Device Control is enabled (DeviceControlEnabled = 1), but its mode reads as 'Off', " +
+                "so the test cannot tell the current mode. Nothing was changed. Check PolicyRulesXmlPath in the output of " +
+                "Get-DefenderDcPolicy, or set a mode with Set-DefenderDcPolicy, then run the test again.")
+        }
+
+        # Save every value that Set-DefenderDcPolicy removes before it writes. The
+        # Features key comes last, so the restore writes DeviceControlEnabled last too.
+        $savedValues = New-Object System.Collections.Generic.List[object]
+        $absentKeys  = New-Object System.Collections.Generic.List[string]
+        foreach ($path in $script:DcRoot, $script:DcGroupsKey, $script:DcRulesKey, $script:DcFeatures) {
+            if (-not (Test-Path -LiteralPath $path)) {
+                $absentKeys.Add($path)
+                continue
+            }
+            $key = Get-Item -LiteralPath $path -ErrorAction Stop
+            foreach ($name in $key.GetValueNames()) {
+                if ($path -eq $script:DcFeatures -and $name -ne 'DeviceControlEnabled') { continue }
+                $savedValues.Add([pscustomobject]@{
+                    Path  = $path
+                    Name  = if ($name) { $name } else { '(default)' }
+                    Type  = $key.GetValueKind($name)
+                    Value = $key.GetValue($name, $null, 'DoNotExpandEnvironmentNames')
+                })
+            }
+            $key.Close()
+        }
+        Write-Host "  Saved $($savedValues.Count) registry values." -ForegroundColor DarkGray
+
         if ($PSCmdlet.ShouldProcess($drivePath, "Run USB Device Control test in $StartMode mode")) {
             # --- Phase 3: Apply DC at StartMode ---
             Write-Host ""
@@ -170,11 +201,23 @@ function Invoke-DefenderDcUsbTest {
             if ($KeepDcApplied) {
                 Write-Host "  -KeepDcApplied set; leaving DC at $StartMode." -ForegroundColor Yellow
             } else {
-                if ($null -eq $preMode -or $preMode -eq $StartMode) {
-                    Write-Host "  Pre-test mode equals StartMode ($preMode); no rollback needed." -ForegroundColor DarkGray
-                } else {
-                    Write-Host "  Rolling back to $preMode." -ForegroundColor DarkGray
-                    Set-DefenderDcPolicy -Mode $preMode
+                Write-Host "  Putting back the $($savedValues.Count) saved registry values (pre-test mode: $preMode)." -ForegroundColor DarkGray
+                Remove-DcPolicy -ErrorAction Stop
+                if ($savedValues.Count -gt 0) {
+                    Invoke-DcRegistryWrites -Manifest $savedValues.ToArray() -ErrorAction Stop
+                    # Invoke-DcRegistryWrites creates every policy key; drop the ones that were absent.
+                    foreach ($path in $script:DcRulesKey, $script:DcGroupsKey, $script:DcRoot) {
+                        if ($absentKeys -contains $path -and (Test-Path -LiteralPath $path)) {
+                            Remove-Item -LiteralPath $path -Recurse -Force
+                        }
+                    }
+                }
+                # Same refresh as Set-DefenderDcPolicy, so that the engine picks up the change.
+                if ($PSCmdlet.ShouldProcess('Group Policy', 'gpupdate /force')) {
+                    & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
+                }
+                if ($PSCmdlet.ShouldProcess('Defender engine', 'Update-MpSignature')) {
+                    Update-MpSignature -UpdateSource MMPC -ErrorAction SilentlyContinue
                 }
             }
         } else {
