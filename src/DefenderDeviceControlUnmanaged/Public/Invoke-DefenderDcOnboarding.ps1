@@ -9,10 +9,16 @@ function Invoke-DefenderDcOnboarding {
     auto-detection of the onboarding ZIP in $env:USERPROFILE\Downloads\,
     extraction, elevated execution, and post-flight verification.
 
+    The package is copied into a new working directory that only
+    Administrators and SYSTEM can write. That copy is hashed, extracted and
+    run, and the directory is removed at the end. Before anything runs, the
+    cmdlet shows the full path and the SHA-256 of the package and asks for
+    confirmation. Pass -Confirm:$false for an unattended run.
+
     Pre-flight: Defender AM service enabled, Sense service present, not
     already onboarded.
     Post-flight: Sense Running + Automatic, OnboardingState=1, OrgId
-    populated.
+    populated and, with -ExpectedOrgId, equal to the expected value.
 
     Requires administrator elevation. Captures a transcript under
     $env:LOCALAPPDATA\DefenderDeviceControlUnmanaged\.
@@ -22,21 +28,40 @@ function Invoke-DefenderDcOnboarding {
     WindowsDefenderATPOnboardingPackage.zip) or the extracted
     WindowsDefenderATP*OnboardingScript.cmd. If not supplied, searches
     $env:USERPROFILE\Downloads\ for files matching
-    '*WindowsDefenderATPOnboarding*.zip' and uses the newest match.
+    '*WindowsDefenderATPOnboarding*.zip'. Stops when more than one file
+    matches; pass the path in that case.
 
 .PARAMETER PostFlightWaitSeconds
     Seconds to wait between the onboarding script exit and the post-flight
     checks. Defender service start and registry markers are async. Default 30.
 
+.PARAMETER ExpectedSha256
+    Optional SHA-256 (64 hexadecimal characters) of the file that is passed
+    or found: the .zip or the .cmd. The cmdlet stops before anything runs
+    when the package has another hash.
+
+.PARAMETER ExpectedOrgId
+    Optional OrgId that the device must report after onboarding. Another
+    value is reported as a failed post-flight check. This check runs after
+    the onboarding script, so use -ExpectedSha256 as well.
+
 .EXAMPLE
     Invoke-DefenderDcOnboarding
 
-    Auto-detect the onboarding ZIP in Downloads and run it.
+    Auto-detect the onboarding ZIP in Downloads and run it after confirmation.
 
 .EXAMPLE
-    Invoke-DefenderDcOnboarding -OnboardingScript C:\onboard\WindowsDefenderATPOnboardingPackage.zip
+    Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPOnboardingPackage.zip'
 
-    Explicitly pass the ZIP path.
+    Explicitly pass the ZIP path. Keep the package in a folder that only
+    administrators can write, such as a folder under C:\Program Files, so
+    that the file stays the one you put there.
+
+.EXAMPLE
+    Invoke-DefenderDcOnboarding -OnboardingScript $zip -ExpectedSha256 $sha256 -ExpectedOrgId $orgId -Confirm:$false
+
+    Unattended run: no confirmation, but the package must have the expected
+    SHA-256 and the device must report the expected OrgId.
 
 .OUTPUTS
     PSCustomObject with properties:
@@ -50,13 +75,21 @@ function Invoke-DefenderDcOnboarding {
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/howto/onboard-to-mde/
 #>
-    [CmdletBinding(SupportsShouldProcess = $true)]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
+        Justification = 'Interactive cmdlet: prints a coloured report for the operator and returns a result object.')]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     [OutputType('DefenderDeviceControlUnmanaged.OnboardingResult')]
     param(
         [string] $OnboardingScript,
 
         [Alias('SkipPostFlightWait')]
-        [int]    $PostFlightWaitSeconds = 30
+        [int]    $PostFlightWaitSeconds = 30,
+
+        [ValidatePattern('^[0-9A-Fa-f]{64}$')]
+        [string] $ExpectedSha256,
+
+        [ValidateNotNullOrEmpty()]
+        [string] $ExpectedOrgId
     )
 
     Set-StrictMode -Version Latest
@@ -66,7 +99,6 @@ function Invoke-DefenderDcOnboarding {
         throw "Invoke-DefenderDcOnboarding: must be run from an elevated PowerShell."
     }
 
-    $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
     $transcript = Start-DcTranscript -CmdletName 'Invoke-DefenderDcOnboarding'
 
     $failures = 0
@@ -75,7 +107,7 @@ function Invoke-DefenderDcOnboarding {
     $senseAfter = $null
     $obsAfter = $null
     $orgId = $null
-    $extractedTemp = $null
+    $workDir = $null
 
     try {
         Write-Host ""
@@ -114,44 +146,65 @@ function Invoke-DefenderDcOnboarding {
         Write-Host ""
         Write-Host "[2/4] Locate onboarding script" -ForegroundColor Cyan
         Write-Host "----------------------------------------------------------------" -ForegroundColor DarkGray
-        $cmdPath = $null
 
-        $zipPath = $null
+        # From here until the script starts, every error must end the run.
+        $ErrorActionPreference = 'Stop'
+
         if ($OnboardingScript) {
-            if (-not (Test-Path -LiteralPath $OnboardingScript)) {
-                throw "OnboardingScript path does not exist: $OnboardingScript"
+            if (-not (Test-Path -LiteralPath $OnboardingScript -PathType Leaf)) {
+                throw "OnboardingScript path does not exist or is not a file: $OnboardingScript"
             }
-            if ($OnboardingScript.ToLower().EndsWith('.cmd')) {
-                $cmdPath = (Resolve-Path -LiteralPath $OnboardingScript).Path
-            } elseif ($OnboardingScript.ToLower().EndsWith('.zip')) {
-                $zipPath = $OnboardingScript
-            } else {
-                throw "OnboardingScript must be a .zip or a .cmd file: $OnboardingScript"
-            }
+            $packagePath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($OnboardingScript)
         } else {
             $downloads = Join-Path $env:USERPROFILE 'Downloads'
             $zips = @(Get-ChildItem -LiteralPath $downloads -Filter '*WindowsDefenderATPOnboarding*.zip' -ErrorAction SilentlyContinue)
             if ($zips.Count -eq 0) {
                 throw "No onboarding ZIP found in $downloads matching *WindowsDefenderATPOnboarding*.zip. Download from security.microsoft.com (Settings -> Endpoints -> Onboarding -> Local Script) or pass -OnboardingScript explicitly."
             }
-            $newest = $zips | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            Write-Host "  Found ZIP: $($newest.FullName) ($($newest.LastWriteTime))" -ForegroundColor DarkGray
-            $zipPath = $newest.FullName
+            if ($zips.Count -gt 1) {
+                throw "Found $($zips.Count) onboarding ZIPs in ${downloads}: $($zips.FullName -join '; '). Pass the one to use with -OnboardingScript."
+            }
+            $packagePath = $zips[0].FullName
+        }
+
+        $extension = [System.IO.Path]::GetExtension($packagePath).ToLowerInvariant()
+        if ($extension -notin '.zip', '.cmd') {
+            throw "OnboardingScript must be a .zip or a .cmd file: $packagePath"
+        }
+
+        if ($WhatIfPreference) {
+            # A preview copies nothing, so it shows the hash of the source file.
+            $package = $packagePath
+        } else {
+            # Hash, extract and run only this copy, never the source file.
+            $workDir = New-DcProtectedDirectory
+            $package = Join-Path $workDir "package$extension"
+            Copy-Item -LiteralPath $packagePath -Destination $package -Confirm:$false -ErrorAction Stop
+        }
+        $sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256 -ErrorAction Stop).Hash
+        Write-Host "  Package: $packagePath" -ForegroundColor DarkGray
+        Write-Host "  SHA-256: $sha256" -ForegroundColor DarkGray
+
+        if ($ExpectedSha256 -and $sha256 -ne $ExpectedSha256) {
+            throw "SHA-256 of $packagePath is $sha256, expected $ExpectedSha256. Nothing was run."
         }
 
         $shouldRunOnboarding = $PSCmdlet.ShouldProcess(
-            $(if ($cmdPath) { $cmdPath } else { $zipPath }),
+            "$packagePath (SHA-256 $sha256)",
             'Run MDE onboarding script (cmd.exe)')
 
         if ($shouldRunOnboarding) {
-            if ($zipPath) {
-                $extractedTemp = Join-Path $env:TEMP "mde-onboard-$ts"
-                New-Item -ItemType Directory -Path $extractedTemp | Out-Null
-                Expand-Archive -LiteralPath $zipPath -DestinationPath $extractedTemp -Force
-                $found = Get-ChildItem -LiteralPath $extractedTemp -Filter 'WindowsDefenderATP*OnboardingScript.cmd' -Recurse | Select-Object -First 1
-                if (-not $found) { throw "Extracted ZIP did not contain WindowsDefenderATP*OnboardingScript.cmd" }
-                $cmdPath = $found.FullName
+            $cmdPath = $package
+            if ($extension -eq '.zip') {
+                $extractDir = Join-Path $workDir 'extracted'
+                Expand-Archive -LiteralPath $package -DestinationPath $extractDir -Confirm:$false -ErrorAction Stop
+                $scripts = @(Get-ChildItem -LiteralPath $extractDir -Filter 'WindowsDefenderATP*OnboardingScript.cmd' -Recurse -ErrorAction Stop)
+                if ($scripts.Count -ne 1) {
+                    throw "Expected exactly one WindowsDefenderATP*OnboardingScript.cmd in $packagePath, found $($scripts.Count). Nothing was run."
+                }
+                $cmdPath = $scripts[0].FullName
             }
+            $ErrorActionPreference = 'Continue'
             Write-Host "  Using script: $cmdPath" -ForegroundColor DarkGray
 
             Write-Host ""
@@ -185,6 +238,9 @@ function Invoke-DefenderDcOnboarding {
                 $orgId = (Get-ItemProperty -LiteralPath $watpStatus -Name OrgId -ErrorAction SilentlyContinue).OrgId
             }
             Write-DcCheckResult 'OrgId is populated' { -not [string]::IsNullOrEmpty($orgId) } 'OrgId must be a non-empty string' $failureRef
+            if ($ExpectedOrgId) {
+                Write-DcCheckResult 'OrgId is the expected one' { $orgId -eq $ExpectedOrgId } "expected '$ExpectedOrgId', got '$orgId'" $failureRef
+            }
 
             Write-Host ""
             Write-Host "Final state:" -ForegroundColor Yellow
@@ -203,17 +259,17 @@ function Invoke-DefenderDcOnboarding {
             Write-Host " Transcript: $transcript" -ForegroundColor Cyan
             Write-Host "================================================================" -ForegroundColor Cyan
         } else {
-            Write-Host "  Preview only; skipping ZIP extraction, script execution, wait, and post-flight checks." -ForegroundColor Yellow
+            Write-Host "  Preview or declined; skipping ZIP extraction, script execution, wait, and post-flight checks." -ForegroundColor Yellow
         }
     }
     finally {
-        if ($extractedTemp -and (Test-Path -LiteralPath $extractedTemp)) {
-            Remove-Item -LiteralPath $extractedTemp -Recurse -Force -ErrorAction SilentlyContinue
+        if ($workDir -and (Test-Path -LiteralPath $workDir)) {
+            Remove-Item -LiteralPath $workDir -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
         }
         # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
         # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
         # finally block must clean up regardless; swallow the benign case.
-        try { Stop-Transcript | Out-Null } catch { }
+        try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
     }
 
     [pscustomobject]@{
