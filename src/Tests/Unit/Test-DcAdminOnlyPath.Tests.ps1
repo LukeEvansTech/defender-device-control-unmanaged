@@ -173,7 +173,8 @@ Describe 'Test-DcAdminOnlyPath with real files (Windows-only, elevated)' -Skip:(
     It 'throws when the access list cannot be read' {
         InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Path = (Join-Path $Folder 'missing.xml') } {
             param($Path)
-            { Test-DcAdminOnlyPath -Path $Path } | Should -Throw
+            $missing = $Path
+            { Test-DcAdminOnlyPath -Path $missing } | Should -Throw
         }
     }
 }
