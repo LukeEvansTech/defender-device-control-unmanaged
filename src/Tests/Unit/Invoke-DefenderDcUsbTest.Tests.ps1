@@ -4,10 +4,28 @@ BeforeAll {
 
     InModuleScope DefenderDeviceControlUnmanaged {
         if (-not (Get-Command Get-Service -ErrorAction SilentlyContinue)) {
-            function global:Get-Service { param($Name, [switch]$ErrorAction) }
+            function global:Get-Service {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '',
+                    Justification = 'Signature-only stub; parameters exist so the module call binds.')]
+                param($Name, [switch]$ErrorAction)
+            }
         }
         if (-not (Get-Command Get-WinEvent -ErrorAction SilentlyContinue)) {
-            function global:Get-WinEvent { param($LogName, $MaxEvents, [switch]$ErrorAction) }
+            function global:Get-WinEvent {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '',
+                    Justification = 'Signature-only stub; parameters exist so the module call binds.')]
+                param($LogName, $MaxEvents, [switch]$ErrorAction)
+            }
+        }
+        if (-not (Get-Command Update-MpSignature -ErrorAction SilentlyContinue)) {
+            function global:Update-MpSignature {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'UpdateSource',
+                    Justification = 'Signature-only stub; parameter exists so the module call binds.')]
+                param($UpdateSource)
+            }
+        }
+        if (-not (Get-Command gpupdate.exe -ErrorAction SilentlyContinue)) {
+            function global:gpupdate.exe { }
         }
     }
 }
@@ -61,7 +79,7 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                 Mock Stop-Transcript { }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true } }
                 Mock Get-Service { [pscustomobject]@{ Name = 'Sense'; Status = 'Running' } } -ParameterFilter { $Name -eq 'Sense' }
-                Mock Get-DefenderDcPolicy { [pscustomobject]@{ Mode = 'Off' } }
+                Mock Get-DefenderDcPolicy { [pscustomobject]@{ Mode = 'Off'; FeaturesDeviceControlEnabled = $null } }
                 Mock Set-DefenderDcPolicy { }
                 Mock Test-DefenderDcPolicy { $true }
                 Mock Read-Host { }
@@ -77,6 +95,126 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
             }
         }
 
+        Context 'Restore of the saved registry values (under elevation, mocked)' {
+            BeforeEach {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    # Key path -> value name -> kind and data. A key that is not listed is absent.
+                    $script:FakeRegistry = @{}
+                    $script:FakePolicy   = [pscustomobject]@{ Mode = 'Off'; FeaturesDeviceControlEnabled = $null }
+                    $script:Calls        = New-Object System.Collections.Generic.List[string]
+                    $script:Restored     = @()
+
+                    Mock Test-DcIsElevated { $true }
+                    Mock Start-DcTranscript { '/tmp/fake.transcript.txt' }
+                    Mock Stop-Transcript { }
+                    Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true } }
+                    Mock Get-Service { [pscustomobject]@{ Name = 'Sense'; Status = 'Running' } } -ParameterFilter { $Name -eq 'Sense' }
+                    Mock Get-DefenderDcPolicy { $script:FakePolicy }
+                    Mock Test-DefenderDcPolicy { $true }
+                    Mock Read-Host { }
+                    Mock Get-WinEvent { @() }
+                    Mock gpupdate.exe { }
+                    Mock Update-MpSignature { }
+
+                    Mock Test-Path { $script:FakeRegistry.ContainsKey("$LiteralPath") }
+                    Mock Get-Item {
+                        $key = [pscustomobject]@{ Data = $script:FakeRegistry["$LiteralPath"] }
+                        $key | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { @($this.Data.Keys) }
+                        $key | Add-Member -MemberType ScriptMethod -Name GetValueKind -Value { $this.Data[$args[0]].Kind }
+                        $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { $this.Data[$args[0]].Data }
+                        $key | Add-Member -MemberType ScriptMethod -Name Close -Value { }
+                        $key
+                    }
+                    Mock Remove-Item { $script:FakeRegistry.Remove("$LiteralPath") }
+
+                    Mock Set-DefenderDcPolicy { $script:Calls.Add("set $Mode") }
+                    Mock Remove-DcPolicy { $script:Calls.Add('remove') }
+                    Mock Invoke-DcRegistryWrites {
+                        $script:Calls.Add('write')
+                        $script:Restored = @($Manifest)
+                        # The real helper creates every policy key that is missing.
+                        foreach ($path in $script:DcRoot, $script:DcGroupsKey, $script:DcRulesKey, $script:DcFeatures) {
+                            if (-not $script:FakeRegistry.ContainsKey($path)) { $script:FakeRegistry[$path] = @{} }
+                        }
+                    }
+                }
+            }
+
+            It 'stops before any change when Device Control is enabled but the mode reads as Off' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakePolicy = [pscustomobject]@{ Mode = 'Off'; FeaturesDeviceControlEnabled = 1 }
+
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cannot tell the current mode*'
+
+                    $script:Calls.Count | Should -Be 0
+                    Should -Invoke Read-Host       -Times 0 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'puts back the saved values, also when the pre-test mode equals -StartMode' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakePolicy = [pscustomobject]@{ Mode = 'Audit'; FeaturesDeviceControlEnabled = 1 }
+                    $script:FakeRegistry[$script:DcRoot] = @{
+                        DefaultEnforcement          = @{ Kind = 'DWord';  Data = 2 }
+                        SecuredDevicesConfiguration = @{ Kind = 'String'; Data = 'RemovableMediaDevices' }
+                    }
+                    $script:FakeRegistry[$script:DcGroupsKey] = @{ PolicyGroups = @{ Kind = 'ExpandString'; Data = '%ProgramFiles%\MyPolicy\Groups.xml' } }
+                    $script:FakeRegistry[$script:DcRulesKey]  = @{ PolicyRules  = @{ Kind = 'String'; Data = 'C:\Program Files\MyPolicy\Rules.xml' } }
+                    $script:FakeRegistry[$script:DcFeatures]  = @{
+                        DeviceControlEnabled = @{ Kind = 'DWord'; Data = 1 }
+                        OtherFeature         = @{ Kind = 'DWord'; Data = 7 }
+                    }
+
+                    $result = Invoke-DefenderDcUsbTest -Drive E -StartMode Audit -Confirm:$false
+
+                    $result.PreTestMode | Should -Be 'Audit'
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove, write'
+
+                    $lines = $script:Restored | ForEach-Object { "$($_.Path)|$($_.Name)|$($_.Type)|$($_.Value)" }
+                    $lines | Sort-Object | Should -Be (@(
+                        "$script:DcRoot|DefaultEnforcement|DWord|2"
+                        "$script:DcRoot|SecuredDevicesConfiguration|String|RemovableMediaDevices"
+                        "$script:DcGroupsKey|PolicyGroups|ExpandString|%ProgramFiles%\MyPolicy\Groups.xml"
+                        "$script:DcRulesKey|PolicyRules|String|C:\Program Files\MyPolicy\Rules.xml"
+                        "$script:DcFeatures|DeviceControlEnabled|DWord|1"
+                    ) | Sort-Object)
+                    $script:Restored[-1].Name | Should -Be 'DeviceControlEnabled'
+                    Should -Invoke Update-MpSignature -Times 1 -Exactly
+                }
+            }
+
+            It 'leaves a value and a key absent when they were absent before the test' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakePolicy = [pscustomobject]@{ Mode = 'Off'; FeaturesDeviceControlEnabled = 0 }
+                    $script:FakeRegistry[$script:DcRoot]     = @{ DefaultEnforcement   = @{ Kind = 'DWord'; Data = 1 } }
+                    $script:FakeRegistry[$script:DcFeatures] = @{ DeviceControlEnabled = @{ Kind = 'DWord'; Data = 0 } }
+
+                    $null = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
+
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove, write'
+                    $script:Restored.Name | Should -Be @('DefaultEnforcement', 'DeviceControlEnabled')
+                    $script:FakeRegistry.Keys | Sort-Object | Should -Be (@($script:DcRoot, $script:DcFeatures) | Sort-Object)
+                }
+            }
+
+            It 'only removes the test policy when there was no policy before' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $null = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
+
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove'
+                }
+            }
+
+            It 'does not restore with -KeepDcApplied' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $null = Invoke-DefenderDcUsbTest -Drive E -StartMode Enforce -KeepDcApplied -Confirm:$false
+
+                    $script:Calls -join ', ' | Should -Be 'set Enforce'
+                }
+            }
+        }
+
         Context 'Regression: -WhatIf with unmocked Start/Stop-Transcript (Windows-only)' {
             # See Set-DefenderDcPolicy.Tests.ps1 for the full rationale. The
             # Start-Transcript / Stop-Transcript pair under -WhatIf raised
@@ -86,7 +224,7 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     Mock Test-DcIsElevated { $true }
                     Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true } }
                     Mock Get-Service { [pscustomobject]@{ Name = 'Sense'; Status = 'Running' } } -ParameterFilter { $Name -eq 'Sense' }
-                    Mock Get-DefenderDcPolicy { [pscustomobject]@{ Mode = 'Off' } }
+                    Mock Get-DefenderDcPolicy { [pscustomobject]@{ Mode = 'Off'; FeaturesDeviceControlEnabled = $null } }
                     Mock Set-DefenderDcPolicy { }
                     Mock Test-DefenderDcPolicy { $true }
                     Mock Read-Host { }

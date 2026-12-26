@@ -18,13 +18,13 @@ scheduled policy refresh.
 `-Mode Off` removes the following registry state under
 `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\`:
 
-| Item | Description |
-|---|---|
-| `Policy Groups\PolicyGroups` (REG_SZ) | Path to the groups XML |
-| `Policy Rules\PolicyRules` (REG_SZ) | Path to the rules XML |
-| `Windows Defender\Device Control\DefaultEnforcement` | Default allow flag |
-| `Windows Defender\Device Control\SecuredDevicesConfiguration` | Scoped device classes |
-| `Windows Defender\Features\DeviceControlEnabled` | Master enable flag |
+| Item                                                          | Description            |
+| ------------------------------------------------------------- | ---------------------- |
+| `Policy Groups\PolicyGroups` (REG_SZ)                         | Path to the groups XML |
+| `Policy Rules\PolicyRules` (REG_SZ)                           | Path to the rules XML  |
+| `Windows Defender\Device Control\DefaultEnforcement`          | Default allow flag     |
+| `Windows Defender\Device Control\SecuredDevicesConfiguration` | Scoped device classes  |
+| `Windows Defender\Features\DeviceControlEnabled`              | Master enable flag     |
 
 The `Policy Groups` and `Policy Rules` sub-keys themselves are also removed. The master
 enable flag is set to 0 (not deleted, to avoid a Defender AM service restart) before
@@ -44,7 +44,7 @@ Test-DefenderDcPolicy -ExpectMode Off
 
 All static checks should report PASS:
 
-```
+```text
   PASS  Defender AM service enabled
   PASS  Defender antivirus enabled
   PASS  Device Control root key absent
@@ -84,9 +84,11 @@ Set-DefenderDcPolicy -Mode Enforce
 
 # Re-apply with custom XML
 Set-DefenderDcPolicy -Mode Enforce `
-    -GroupsXmlPath C:\MyPolicy\Groups.xml `
-    -RulesXmlPath  C:\MyPolicy\Rules.xml
+    -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' `
+    -RulesXmlPath  'C:\Program Files\MyPolicy\Rules.xml'
 ```
+
+Keep custom policy files in a folder that only administrators can change.
 
 ---
 
