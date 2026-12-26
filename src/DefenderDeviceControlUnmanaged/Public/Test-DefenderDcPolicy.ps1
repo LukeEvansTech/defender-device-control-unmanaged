@@ -8,6 +8,12 @@ function Test-DefenderDcPolicy {
     returns boolean (true if all checks passed). Prints a dynamic-test
     recipe the operator can drive with a real USB stick.
 
+    For Audit and Enforce, one check per registered XML file reads the
+    permissions of the file and its folder. It passes when only
+    administrators and SYSTEM can change them. Otherwise a warning names the
+    account and the path. An administrator who runs the cmdlet counts too, so
+    a module installed with -Scope CurrentUser passes for that user.
+
 .PARAMETER ExpectMode
     Audit, Enforce, or Off. The state we expect to find. Default Audit.
 
@@ -121,6 +127,16 @@ function Test-DefenderDcPolicy {
             }
             $true
         } "Mode $ExpectMode requires at least one $expectedType entry per rule" $failureRef
+
+        Write-DcCheckResult 'Policy Groups XML file and its folder can be changed only by administrators' {
+            if ([string]::IsNullOrEmpty($groupsXml) -or -not (Test-Path -LiteralPath $groupsXml -PathType Leaf)) { return $false }
+            Test-DcAdminOnlyPath -Path $groupsXml
+        } 'only administrators and SYSTEM may have write access; use a folder under C:\Program Files' $failureRef
+
+        Write-DcCheckResult 'Policy Rules XML file and its folder can be changed only by administrators' {
+            if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
+            Test-DcAdminOnlyPath -Path $rulesXml
+        } 'only administrators and SYSTEM may have write access; use a folder under C:\Program Files' $failureRef
 
         Write-DcCheckResult 'Engine reports DeviceControlState != Disabled' {
             $prop = $status.PSObject.Properties['DeviceControlState']

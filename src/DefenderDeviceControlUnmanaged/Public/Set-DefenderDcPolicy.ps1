@@ -48,9 +48,10 @@ function Set-DefenderDcPolicy {
     Apply policy in Enforce mode.
 
 .EXAMPLE
-    Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\MyPolicy\Groups.xml' -RulesXmlPath 'C:\MyPolicy\Rules.xml'
+    Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' -RulesXmlPath 'C:\Program Files\MyPolicy\Rules.xml'
 
-    Deploy a custom policy XML pair.
+    Deploy a custom policy XML pair. Keep the files in a folder that only
+    administrators can change, such as a folder under C:\Program Files.
 
 .EXAMPLE
     Set-DefenderDcPolicy -Mode Off
@@ -156,7 +157,7 @@ function Set-DefenderDcPolicy {
         # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
         # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
         # finally block must clean up regardless; swallow the benign case.
-        try { Stop-Transcript | Out-Null } catch { }
+        try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
         Write-Verbose "Set-DefenderDcPolicy transcript: $transcript"
     }
 }

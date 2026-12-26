@@ -17,6 +17,13 @@ returns boolean (true if all checks passed).
 Prints a dynamic-test
 recipe the operator can drive with a real USB stick.
 
+For Audit and Enforce, one check per registered XML file reads the
+permissions of the file and its folder.
+It passes when only administrators and SYSTEM can change them.
+Otherwise a warning names the account and the path.
+An administrator who runs the cmdlet counts too, so a module installed with
+`-Scope CurrentUser` passes for that user.
+
 ## EXAMPLES
 
 ### EXAMPLE 1

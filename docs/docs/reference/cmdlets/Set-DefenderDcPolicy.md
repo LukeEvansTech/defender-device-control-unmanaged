@@ -51,10 +51,12 @@ Apply policy in Enforce mode.
 ### EXAMPLE 3
 
 ```powershell
-Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\MyPolicy\Groups.xml' -RulesXmlPath 'C:\MyPolicy\Rules.xml'
+Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' -RulesXmlPath 'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
 Deploy a custom policy XML pair.
+Keep the files in a folder that only
+administrators can change, such as a folder under `C:\Program Files`.
 
 ### EXAMPLE 4
 
