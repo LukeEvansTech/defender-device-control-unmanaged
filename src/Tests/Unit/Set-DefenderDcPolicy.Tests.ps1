@@ -225,4 +225,121 @@ Describe 'Set-DefenderDcPolicy' {
             }
         }
     }
+
+    Context 'pipeline input from New-DefenderDcPolicy' {
+        It 'GroupsXmlPath / AuditRulesXmlPath / EnforceRulesXmlPath accept pipeline-by-property-name' {
+            $cmd = Get-Command Set-DefenderDcPolicy
+            foreach ($name in 'GroupsXmlPath','AuditRulesXmlPath','EnforceRulesXmlPath') {
+                $attr = $cmd.Parameters[$name].Attributes |
+                    Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] }
+                $attr.ValueFromPipelineByPropertyName | Should -BeTrue -Because $name
+            }
+        }
+
+        It 'Mode Audit consumes the piped AuditRulesXmlPath' {
+            # $TestDrive does not flow into InModuleScope; pass it explicitly.
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TestRoot = $TestDrive } {
+                param($TestRoot)
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { Join-Path $TestRoot 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Test-DefenderDcPolicyXml { $true }
+                Mock Remove-DcPolicy { }
+                Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
+                Mock Invoke-DcRegistryWrites { }
+                Mock Update-MpSignature { }
+
+                $groups  = Join-Path $TestRoot 'PolicyGroups.xml'
+                $audit   = Join-Path $TestRoot 'PolicyRules.Audit.xml'
+                $enforce = Join-Path $TestRoot 'PolicyRules.Enforce.xml'
+                '<Groups></Groups>' | Set-Content -LiteralPath $groups
+                '<PolicyRules></PolicyRules>' | Set-Content -LiteralPath $audit
+                '<PolicyRules></PolicyRules>' | Set-Content -LiteralPath $enforce
+
+                $files = [pscustomobject]@{
+                    GroupsXmlPath       = $groups
+                    AuditRulesXmlPath   = $audit
+                    EnforceRulesXmlPath = $enforce
+                }
+                $files | Set-DefenderDcPolicy -Mode Audit -SkipGpUpdate -Confirm:$false
+
+                Should -Invoke Get-DcRegistryManifest -Times 1 -Exactly -ParameterFilter {
+                    $RulesXmlPath -like '*PolicyRules.Audit.xml' -and $GroupsXmlPath -like '*PolicyGroups.xml'
+                }
+            }
+        }
+
+        It 'Mode Enforce consumes the piped EnforceRulesXmlPath' {
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TestRoot = $TestDrive } {
+                param($TestRoot)
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { Join-Path $TestRoot 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Test-DefenderDcPolicyXml { $true }
+                Mock Remove-DcPolicy { }
+                Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
+                Mock Invoke-DcRegistryWrites { }
+                Mock Update-MpSignature { }
+
+                $groups  = Join-Path $TestRoot 'g.xml'
+                $audit   = Join-Path $TestRoot 'a.xml'
+                $enforce = Join-Path $TestRoot 'e.xml'
+                '<Groups></Groups>' | Set-Content -LiteralPath $groups
+                '<PolicyRules></PolicyRules>' | Set-Content -LiteralPath $audit
+                '<PolicyRules></PolicyRules>' | Set-Content -LiteralPath $enforce
+
+                [pscustomobject]@{
+                    GroupsXmlPath       = $groups
+                    AuditRulesXmlPath   = $audit
+                    EnforceRulesXmlPath = $enforce
+                } | Set-DefenderDcPolicy -Mode Enforce -SkipGpUpdate -Confirm:$false
+
+                Should -Invoke Get-DcRegistryManifest -Times 1 -Exactly -ParameterFilter {
+                    $RulesXmlPath -like '*e.xml'
+                }
+            }
+        }
+
+        It 'writes all five registry values for a crafted policy' {
+            $files = New-DefenderDcPolicy -Usb Block -OutputPath (Join-Path $TestDrive 'apply')
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Files = $files } {
+                param($Files)
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Remove-DcPolicy { }
+                Mock Update-MpSignature { }
+                Mock New-Item { }
+                Mock New-ItemProperty { }
+
+                $Files | Set-DefenderDcPolicy -Mode Enforce -SkipMpCmdRunValidation -SkipGpUpdate -Confirm:$false
+
+                Should -Invoke New-ItemProperty -Times 5 -Exactly
+                Should -Invoke Remove-DcPolicy  -Times 1 -Exactly
+            }
+        }
+
+        It 'refuses piped input that lacks the paths, and leaves the policy alone' {
+            InModuleScope DefenderDeviceControlUnmanaged {
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Remove-DcPolicy { }
+                Mock Update-MpSignature { }
+                Mock Invoke-DcRegistryWrites { }
+
+                { @() | Set-DefenderDcPolicy -Mode Enforce -SkipGpUpdate -Confirm:$false } |
+                    Should -Throw -ExpectedMessage '*piped input*'
+                { [pscustomobject]@{ GroupsXmlPath = 'g.xml'; AuditRulesXmlPath = 'a.xml' } |
+                        Set-DefenderDcPolicy -Mode Enforce -SkipGpUpdate -Confirm:$false } |
+                    Should -Throw -ExpectedMessage '*piped input*'
+
+                Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+            }
+        }
+    }
 }
