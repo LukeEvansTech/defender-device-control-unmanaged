@@ -118,7 +118,7 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
 
     It 'reads a Groups file that has a single-byte accented letter in a name' {
         $path = Join-Path $TestDrive 'latin1.xml'
-        $xml = "<Groups><Group><Name>Caf$([char]0xE9)</Name><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>"
+        $xml = "<Groups><Group><Name>Printer $([char]0xE9)</Name><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>"
         [System.IO.File]::WriteAllText($path, $xml, [System.Text.Encoding]::GetEncoding(28591))
         Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
     }
