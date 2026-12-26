@@ -116,6 +116,13 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
         Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
     }
 
+    It 'reads a Groups file that has a single-byte accented letter in a name' {
+        $path = Join-Path $TestDrive 'latin1.xml'
+        $xml = "<Groups><Group><Name>Caf$([char]0xE9)</Name><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>"
+        [System.IO.File]::WriteAllText($path, $xml, [System.Text.Encoding]::GetEncoding(28591))
+        Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
+    }
+
     It 'keeps the three default classes for a group without a class name: <descriptor>' -ForEach @(
         @{ Descriptor = '<VID_PID>1234_5678</VID_PID>' }
         @{ Descriptor = '<PrimaryId></PrimaryId>' }

@@ -31,10 +31,10 @@ function Get-DcRegistryManifest {
         $settings = New-Object System.Xml.XmlReaderSettings
         $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
         $settings.XmlResolver = $null
-        $stream = $null
         try {
-            $stream = [System.IO.File]::OpenRead($GroupsXmlPath)
-            $reader = [System.Xml.XmlReader]::Create($stream, $settings)
+            # Get-Content decodes the file the same way as Test-DefenderDcPolicyXml.
+            $text = Get-Content -LiteralPath $GroupsXmlPath -Raw -ErrorAction Stop
+            $reader = [System.Xml.XmlReader]::Create([System.IO.StringReader]::new($text), $settings)
             $doc = New-Object System.Xml.XmlDocument
             $doc.XmlResolver = $null
             $doc.Load($reader)
@@ -45,8 +45,6 @@ function Get-DcRegistryManifest {
             )
         } catch {
             Write-Warning "Get-DcRegistryManifest: could not read the device classes from '$GroupsXmlPath'; only the default classes are secured. $($_.Exception.Message)"
-        } finally {
-            if ($null -ne $stream) { $stream.Dispose() }
         }
     }
 
