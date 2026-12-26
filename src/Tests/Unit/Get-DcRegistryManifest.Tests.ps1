@@ -97,7 +97,8 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
 
     It 'still produces exactly 5 writes when a class is added' {
         $path = Save-GroupsXml -Descriptor '<PrimaryId>PrinterDevices</PrimaryId>'
-        @(Get-DcRegistryManifest -GroupsXmlPath $path -RulesXmlPath 'C:\tmp\r.xml').Count | Should -Be 5
+        $m = Get-DcRegistryManifest -GroupsXmlPath $path -RulesXmlPath 'C:\tmp\r.xml'
+        @($m).Count | Should -Be 5
     }
 
     It 'adds a class only once when several groups use it' {

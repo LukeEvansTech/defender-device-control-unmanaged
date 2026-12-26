@@ -1,6 +1,6 @@
 function Get-DcRegistryManifest {
     [CmdletBinding()]
-    [OutputType([pscustomobject[]])]
+    [OutputType([pscustomobject[]], [System.Array])]
     param(
         [Parameter(Mandatory)]
         [string] $GroupsXmlPath,
