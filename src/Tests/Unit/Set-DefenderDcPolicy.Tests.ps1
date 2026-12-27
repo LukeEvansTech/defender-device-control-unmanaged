@@ -104,7 +104,9 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Stop-Transcript { }
                 Mock Update-MpSignature { }
 
-                Set-DefenderDcPolicy -Mode Audit -GroupsXmlPath '/tmp/g.xml' -RulesXmlPath '/tmp/r.xml' -SkipGpUpdate -Confirm:$false
+                $started = $false
+                Set-DefenderDcPolicy -Mode Audit -GroupsXmlPath '/tmp/g.xml' -RulesXmlPath '/tmp/r.xml' -SkipGpUpdate -Confirm:$false -ApplyStarted ([ref]$started)
+                $started | Should -BeTrue
 
                 # Pre-apply cleanup, then manifest write
                 Should -Invoke Remove-DcPolicy            -Times 1 -Exactly

@@ -33,8 +33,9 @@ function Invoke-DefenderDcUsbTest {
 
 .PARAMETER KeepDcApplied
     Switch. If set, skip the final rollback and leave DC at -StartMode after
-    the test completes. Default: put back the registry values that were
-    there before the test began.
+    the setter completes. If the setter stops partway through a change, the
+    test restores the saved values even with this switch. Default: put back
+    the registry values that were there before the test began.
 
 .EXAMPLE
     Invoke-DefenderDcUsbTest -Drive E:
@@ -48,7 +49,7 @@ function Invoke-DefenderDcUsbTest {
 
 .OUTPUTS
     PSCustomObject with properties:
-      Failures       - [int] count of failed checks across pre-flight and verification
+      Failures       - [int] count of failed pre-flight, verification and refresh checks
       TranscriptPath - absolute path to the per-invocation transcript log
       StartMode      - the -StartMode value the test applied ('Audit' or 'Enforce')
       EventsCaptured - [int] Defender events 1109/1110/1111 captured in the test window (informational; modern MDE routes to XDR)
@@ -89,6 +90,9 @@ function Invoke-DefenderDcUsbTest {
     $failures = 0
     $failureRef = [ref]$failures
 
+    $applyStarted  = $false
+    $setterReturned = $false
+    $finished      = $false
     $preMode       = $null
     $eventsCaptured = 0
 
@@ -151,7 +155,8 @@ function Invoke-DefenderDcUsbTest {
             Write-Host ""
             Write-Host "[3/7] Apply DC -Mode $StartMode" -ForegroundColor Cyan
             Write-Host "----------------------------------------------------------------" -ForegroundColor DarkGray
-            Set-DefenderDcPolicy -Mode $StartMode
+            Set-DefenderDcPolicy -Mode $StartMode -ApplyStarted ([ref]$applyStarted) -Confirm:$false -ErrorAction Stop
+            $setterReturned = $true
 
             # --- Phase 4: Verify static state ---
             Write-Host ""
@@ -195,14 +200,17 @@ function Invoke-DefenderDcUsbTest {
             } catch {
                 Write-Host "  (Event log lookup failed: $($_.Exception.Message))" -ForegroundColor Yellow
             }
-
-            # --- Phase 7: Restore (unless KeepDcApplied) ---
-            Write-Host ""
-            Write-Host "[7/7] Restore pre-test DC state" -ForegroundColor Cyan
-            Write-Host "----------------------------------------------------------------" -ForegroundColor DarkGray
-            if ($KeepDcApplied) {
-                Write-Host "  -KeepDcApplied set; leaving DC at $StartMode." -ForegroundColor Yellow
-            } else {
+        } else {
+            Write-Host "  Preview only. Skipping policy apply, manual prompt, event lookup and rollback." -ForegroundColor Yellow
+        }
+        $finished = $true
+    } finally {
+        try {
+            # Phase 7 also runs after interrupted verification, prompts and writes.
+            if ($applyStarted -and (-not $KeepDcApplied -or -not $setterReturned)) {
+                # The operator already approved the temporary policy change.
+                $ConfirmPreference = 'None'
+                Write-Host "[7/7] Restore pre-test DC state" -ForegroundColor Cyan
                 Write-Host "  Putting back the $($savedValues.Count) saved registry values (pre-test mode: $preMode)." -ForegroundColor DarkGray
                 Remove-DcPolicy -ErrorAction Stop
                 if ($savedValues.Count -gt 0) {
@@ -210,37 +218,41 @@ function Invoke-DefenderDcUsbTest {
                     # Invoke-DcRegistryWrites creates every policy key; drop the ones that were absent.
                     foreach ($path in $script:DcRulesKey, $script:DcGroupsKey, $script:DcRoot) {
                         if ($absentKeys -contains $path -and (Test-Path -LiteralPath $path)) {
-                            Remove-Item -LiteralPath $path -Recurse -Force
+                            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
                         }
                     }
                 }
-                # Same refresh as Set-DefenderDcPolicy, so that the engine picks up the change.
-                if ($PSCmdlet.ShouldProcess('Group Policy', 'gpupdate /force')) {
-                    & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
+                & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "Policy values restored, but gpupdate returned $LASTEXITCODE."
+                    $failureRef.Value++
                 }
-                if ($PSCmdlet.ShouldProcess('Defender engine', 'Update-MpSignature')) {
-                    Update-MpSignature -UpdateSource MMPC -ErrorAction SilentlyContinue
+                try {
+                    Update-MpSignature -UpdateSource MMPC -ErrorAction Stop
+                } catch {
+                    $failureRef.Value++
+                    Write-Warning 'Policy values restored, but the signature update failed.'
                 }
             }
-        } else {
-            Write-Host "  Preview only; skipping policy apply, manual prompt, event lookup, and rollback." -ForegroundColor Yellow
+            if ($finished) {
+                Write-Host ""
+                Write-Host "================================================================" -ForegroundColor Cyan
+                if ($failureRef.Value -eq 0) {
+                    Write-Host " Invoke-DefenderDcUsbTest: ALL CHECKS PASSED" -ForegroundColor Green
+                } else {
+                    Write-Host " Invoke-DefenderDcUsbTest: $($failureRef.Value) CHECKS FAILED" -ForegroundColor Red
+                }
+                Write-Host " Transcript: $transcript" -ForegroundColor Cyan
+                Write-Host "================================================================" -ForegroundColor Cyan
+            }
+        } catch {
+            throw "USB test cleanup failed. Check the registered policy. $($_.Exception.Message)"
+        } finally {
+            # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
+            # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
+            # finally block must clean up regardless; swallow the benign case.
+            try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
         }
-
-        Write-Host ""
-        Write-Host "================================================================" -ForegroundColor Cyan
-        if ($failureRef.Value -eq 0) {
-            Write-Host " Invoke-DefenderDcUsbTest: ALL CHECKS PASSED" -ForegroundColor Green
-        } else {
-            Write-Host " Invoke-DefenderDcUsbTest: $($failureRef.Value) CHECKS FAILED" -ForegroundColor Red
-        }
-        Write-Host " Transcript: $transcript" -ForegroundColor Cyan
-        Write-Host "================================================================" -ForegroundColor Cyan
-    }
-    finally {
-        # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
-        # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
-        # finally block must clean up regardless; swallow the benign case.
-        try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
     }
 
     [pscustomobject]@{

@@ -73,7 +73,11 @@ function Set-DefenderDcPolicy {
 
         [switch] $SkipMpCmdRunValidation,
 
-        [switch] $SkipGpUpdate
+        [switch] $SkipGpUpdate,
+
+        # The USB test needs to distinguish validation errors from partial writes.
+        [Parameter(DontShow = $true)]
+        [ref] $ApplyStarted
     )
 
     Set-StrictMode -Version Latest
@@ -140,6 +144,7 @@ function Set-DefenderDcPolicy {
 
         if ($PSCmdlet.ShouldProcess('Device Control policy registry', "Apply $Mode policy state")) {
             Write-Verbose "Removing any prior Device Control policy state before re-applying."
+            if ($null -ne $ApplyStarted) { $ApplyStarted.Value = $true }
             Remove-DcPolicy
 
             Invoke-DcRegistryWrites -Manifest $manifest

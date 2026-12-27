@@ -113,7 +113,7 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     Mock Test-DefenderDcPolicy { $true }
                     Mock Read-Host { }
                     Mock Get-WinEvent { @() }
-                    Mock gpupdate.exe { }
+                    Mock gpupdate.exe { Set-Variable -Name LASTEXITCODE -Value 0 -Scope Global }
                     Mock Update-MpSignature { }
 
                     Mock Test-Path { $script:FakeRegistry.ContainsKey("$LiteralPath") }
@@ -127,7 +127,10 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     }
                     Mock Remove-Item { $script:FakeRegistry.Remove("$LiteralPath") }
 
-                    Mock Set-DefenderDcPolicy { $script:Calls.Add("set $Mode") }
+                    Mock Set-DefenderDcPolicy {
+                        $ApplyStarted.Value = $true
+                        $script:Calls.Add("set $Mode")
+                    }
                     Mock Remove-DcPolicy { $script:Calls.Add('remove') }
                     Mock Invoke-DcRegistryWrites {
                         $script:Calls.Add('write')
@@ -137,6 +140,66 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                             if (-not $script:FakeRegistry.ContainsKey($path)) { $script:FakeRegistry[$path] = @{} }
                         }
                     }
+                }
+            }
+
+            It 'restores after verification throws and propagates the error' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakeRegistry[$script:DcRulesKey] = @{ PolicyRules = @{ Kind = 'String'; Data = 'original.xml' } }
+                    Mock Test-DefenderDcPolicy { throw 'verification failed' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*verification failed*'
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove, write'
+                    $script:Restored[0].Value | Should -Be 'original.xml'
+                    Should -Invoke gpupdate.exe -Times 1 -Exactly
+                    Should -Invoke Update-MpSignature -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'restores after a partial apply with KeepDcApplied set to <Keep>' -ForEach @(
+                @{ Keep = $false }
+                @{ Keep = $true }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Keep = $Keep } {
+                    param($Keep)
+                    $script:FakeRegistry[$script:DcRoot] = @{ DefaultEnforcement = @{ Kind = 'DWord'; Data = 2 } }
+                    Mock Set-DefenderDcPolicy {
+                        $ApplyStarted.Value = $true
+                        $script:FakeRegistry.Clear()
+                        throw 'apply failed'
+                    }
+                    { Invoke-DefenderDcUsbTest -Drive E -KeepDcApplied:$Keep -Confirm:$false } |
+                        Should -Throw -ExpectedMessage '*apply failed*'
+                    $script:Restored[0].Value | Should -Be 2
+                    Should -Invoke gpupdate.exe -Times 1 -Exactly
+                }
+            }
+
+            It 'counts a failed signature refresh after restoring the policy' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Update-MpSignature { throw 'refresh failed' }
+                    $result = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
+                    $result.Failures | Should -Be 1
+                    Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'does not roll back a validation error before the first change' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Set-DefenderDcPolicy { throw 'validation failed' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*validation failed*'
+                    Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                    Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+                }
+            }
+
+            It 'reports a restore error and still closes the transcript' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Read-Host { throw 'prompt interrupted' }
+                    Mock Remove-DcPolicy { throw 'restore failed' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cleanup failed*restore failed*'
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
                 }
             }
 
