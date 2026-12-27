@@ -312,3 +312,44 @@ Describe 'Invoke-DefenderDcOnboarding package handling' {
         }
     }
 }
+
+Describe 'Onboard-Then-Apply example' {
+    BeforeAll {
+        # The module is already loaded. Run only the body with mocked cmdlets.
+        $path = Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged\examples\Onboard-Then-Apply.ps1'
+        $body = Get-Content -LiteralPath $path | Select-Object -Skip 2
+        $script:ExampleBody = [scriptblock]::Create($body -join [Environment]::NewLine)
+    }
+
+    BeforeEach {
+        Mock Set-DefenderDcPolicy { }
+        Mock Test-DefenderDcPolicy { }
+        Mock Invoke-DefenderDcOnboarding {
+            'Package output'
+            [pscustomobject]@{
+                PSTypeName = 'DefenderDeviceControlUnmanaged.OnboardingResult'
+                OnboardingState = $script:State
+                Failures = $script:FailureCount
+            }
+        }
+    }
+
+    It 'stops after <reason>' -ForEach @(
+        @{ Reason = 'a decline'; State = $null; Failures = 0 }
+        @{ Reason = 'a failed organization check'; State = 1; Failures = 1 }
+    ) {
+        $script:State = $State
+        $script:FailureCount = $Failures
+        { & $script:ExampleBody } | Should -Throw -ExpectedMessage '*Policy was not applied*'
+        Should -Invoke Set-DefenderDcPolicy -Exactly -Times 0
+        Should -Invoke Test-DefenderDcPolicy -Exactly -Times 0
+    }
+
+    It 'applies Audit after successful checks even with package output' {
+        $script:State = 1
+        $script:FailureCount = 0
+        & $script:ExampleBody
+        Should -Invoke Set-DefenderDcPolicy -Exactly -Times 1 -ParameterFilter { $Mode -eq 'Audit' }
+        Should -Invoke Test-DefenderDcPolicy -Exactly -Times 1
+    }
+}
