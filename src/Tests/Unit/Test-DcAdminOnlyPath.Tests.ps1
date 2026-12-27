@@ -157,7 +157,16 @@ Describe 'Test-DcAdminOnlyPath with given access lists (Windows-only)' -Skip:(-n
         $test.Result | Should -BeFalse
         $test.Warnings.Count | Should -Be 1
         $expectedPath = if ($Target -eq 'file') { 'C:\Policies\Rules.xml' } else { 'C:\Policies' }
-        $test.Warnings[0] | Should -BeLike "*can change '$expectedPath'."
+        $test.Warnings[0] | Should -BeLike "*write or control grant on '$expectedPath'.*"
+    }
+
+    It 'reports a grant with an explicit deny without claiming effective access' {
+        $file = Get-TestAcl -Owner $Administrators -Rules $AdminRules
+        $file.SetSecurityDescriptorSddlForm("D:(D;;FW;;;$AuthenticatedUsers)(A;ID;FW;;;$AuthenticatedUsers)", 'Access')
+        $test = Get-PathTestResult -FileAcl $file -FolderAcl $AdminFolder -AdministratorSid $DefaultSids
+        $test.Result | Should -BeFalse
+        $test.Warnings.Count | Should -Be 1
+        $test.Warnings[0] | Should -BeLike '*write or control grant*limited by deny entries*'
     }
 
     It 'fails when another account has a generic write right' {
@@ -171,7 +180,7 @@ Describe 'Test-DcAdminOnlyPath with given access lists (Windows-only)' -Skip:(-n
         $file = Get-TestAcl -Owner $Person -Rules $AdminRules
         $test = Get-PathTestResult -FileAcl $file -FolderAcl $AdminFolder -AdministratorSid $DefaultSids
         $test.Result | Should -BeFalse
-        $test.Warnings | Should -Be "$Person can change 'C:\Policies\Rules.xml'."
+        $test.Warnings | Should -Be "$Person owns 'C:\Policies\Rules.xml'."
     }
 }
 
