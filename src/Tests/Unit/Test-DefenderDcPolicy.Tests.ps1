@@ -1,6 +1,35 @@
 BeforeAll {
     $script:ModuleManifest = Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanaged.psd1'
     Import-Module $ModuleManifest -Force
+
+    # Keep storage calls local to this test module, including on Windows
+    # where the real cmdlets expect CIM objects and enumerate the host.
+    InModuleScope DefenderDeviceControlUnmanaged {
+        $script:StorageCase = 'none'
+        function script:Get-Disk {
+            [CmdletBinding()]
+            param()
+            if ($script:StorageCase -eq 'missing') { throw [System.Management.Automation.CommandNotFoundException]::new() }
+            if ($script:StorageCase -eq 'none') { return }
+            [pscustomobject]@{ Number = 0; BusType = 'SATA' }
+            if ($script:StorageCase -ne 'internal') {
+                [pscustomobject]@{ Number = 1; BusType = 'USB' }
+            }
+        }
+        function script:Get-Partition {
+            [CmdletBinding()]
+            param($DiskNumber)
+            [pscustomobject]@{ Disk = $DiskNumber; Index = 1 }
+            [pscustomobject]@{ Disk = $DiskNumber; Index = 2 }
+        }
+        function script:Get-Volume {
+            [CmdletBinding()]
+            param($Partition)
+            if ($Partition.Disk -eq 0) { return [pscustomobject]@{ DriveType = 'Fixed' } }
+            if ($script:StorageCase -eq 'unreadable' -or $Partition.Index -eq 1) { throw 'No volume' }
+            [pscustomobject]@{ DriveType = $script:StorageCase }
+        }
+    }
 }
 
 AfterAll {
@@ -62,6 +91,31 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
 
                 Test-DefenderDcPolicy -ExpectMode $Mode
             }
+        }
+    }
+
+    It 'reports <Notes> USB storage notes for <Storage> without changing the result' -ForEach @(
+        @{ Storage = 'Fixed';      Notes = 1 }
+        @{ Storage = 'Removable';  Notes = 0 }
+        @{ Storage = 'internal';   Notes = 0 }
+        @{ Storage = 'missing';    Notes = 0 }
+        @{ Storage = 'unreadable'; Notes = 0 }
+    ) {
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Case = $Storage } {
+            param($Case)
+            $script:StorageCase = $Case
+        }
+        try {
+            $report = @(Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $ShippedRules -SecuredClasses $DefaultClasses 6>&1)
+            @($report | Where-Object { "$_" -like '*USB disk has a Fixed volume*' }).Count | Should -Be $Notes
+            $results = @($report | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] })
+            $results.Count | Should -Be 1
+            $results[0] | Should -BeTrue
+
+            Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $ShippedRules -SecuredClasses 'CdRomDevices' |
+                Should -BeFalse
+        } finally {
+            InModuleScope DefenderDeviceControlUnmanaged { $script:StorageCase = 'none' }
         }
     }
 

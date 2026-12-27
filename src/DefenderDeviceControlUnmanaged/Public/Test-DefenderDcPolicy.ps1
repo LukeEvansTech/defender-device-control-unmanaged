@@ -18,6 +18,10 @@ function Test-DefenderDcPolicy {
     paths for the policy files. A reparse point anywhere on a registered
     path, including a junction or symbolic link, makes the check fail.
 
+    In Audit and Enforce, a Fixed volume on a USB disk prompts an
+    informational note when storage information is available. It does
+    not affect the check result.
+
 .PARAMETER ExpectMode
     Audit, Enforce, or Off. The state we expect to find. Default Audit.
 
@@ -172,6 +176,33 @@ function Test-DefenderDcPolicy {
             try { $dt = [datetime]$v } catch { return $false }
             $dt.Year -ge 2000
         } '1601-01-01 sentinel means engine never read the policy' $failureRef
+
+        # Follow the disk's own partitions. A Fixed volume on another bus
+        # says nothing about the attached USB media.
+        try {
+            $usbDisks = Get-Disk -ErrorAction Stop | Where-Object { $_.BusType -eq 'USB' }
+            :disks foreach ($disk in $usbDisks) {
+                try {
+                    $partitions = Get-Partition -DiskNumber $disk.Number -ErrorAction Stop
+                } catch {
+                    continue
+                }
+                foreach ($partition in $partitions) {
+                    try {
+                        $volume = Get-Volume -Partition $partition -ErrorAction Stop
+                        if ($null -ne $volume -and $volume.DriveType -eq 'Fixed') {
+                            Write-Host '  Note: A USB disk has a Fixed volume. The starter policy may not cover it. Check this device separately.' -ForegroundColor Yellow
+                            break disks
+                        }
+                    } catch {
+                        # Some partitions have no readable volume.
+                        continue
+                    }
+                }
+            }
+        } catch {
+            Write-Verbose 'USB disk information is unavailable.'
+        }
     }
 
     Write-Host ""
