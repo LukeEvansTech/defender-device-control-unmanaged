@@ -92,12 +92,9 @@ function Test-DefenderDcPolicy {
         } 'must be 1' $failureRef
 
         Write-DcCheckResult 'SecuredDevicesConfiguration matches the registered Policy Groups XML' {
-            $expected = $script:DcSecuredClasses
-            if (-not [string]::IsNullOrEmpty($groupsXml) -and -not [string]::IsNullOrEmpty($rulesXml)) {
-                # Set-DefenderDcPolicy writes the value that this function builds.
-                $manifest = Get-DcRegistryManifest -GroupsXmlPath $groupsXml -RulesXmlPath $rulesXml
-                $expected = ($manifest | Where-Object Name -EQ 'SecuredDevicesConfiguration').Value
-            }
+            if ([string]::IsNullOrEmpty($groupsXml) -or [string]::IsNullOrEmpty($rulesXml)) { return $false }
+            $manifest = Get-DcRegistryManifest -GroupsXmlPath $groupsXml -RulesXmlPath $rulesXml -ErrorAction Stop
+            $expected = ($manifest | Where-Object Name -EQ 'SecuredDevicesConfiguration').Value
             $secured -eq $expected
         } "must be '$script:DcSecuredClasses', then any other class that a group names as PrimaryId" $failureRef
 

@@ -4,6 +4,7 @@ BeforeAll {
     # Constants live in Imports.ps1, dot-source that first
     . (Join-Path $ModuleRoot 'Imports.ps1')
     . (Join-Path $ModuleRoot 'Private\ConvertFrom-DcPolicyXml.ps1')
+    . (Join-Path $ModuleRoot 'Private\Read-DcPolicyXml.ps1')
     . (Join-Path $ModuleRoot 'Private\Get-DcRegistryManifest.ps1')
 }
 
@@ -81,7 +82,7 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
 
         function Get-SecuredClassValue {
             param([string] $Path)
-            $m = Get-DcRegistryManifest -GroupsXmlPath $Path -RulesXmlPath 'C:\tmp\r.xml' -WarningAction SilentlyContinue
+            $m = Get-DcRegistryManifest -GroupsXmlPath $Path -RulesXmlPath 'C:\tmp\r.xml'
             ($m | Where-Object Name -EQ 'SecuredDevicesConfiguration').Value
         }
     }
@@ -120,7 +121,7 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
 
     It 'reads a Groups file that has a single-byte accented letter in a name' {
         $path = Join-Path $TestDrive 'latin1.xml'
-        $xml = "<Groups><Group><Name>Printer $([char]0xE9)</Name><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>"
+        $xml = "<Groups><Group Id=`"group`"><Name>Printer $([char]0xE9)</Name><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>"
         [System.IO.File]::WriteAllText($path, $xml, [System.Text.Encoding]::GetEncoding(28591))
         Get-SecuredClassValue -Path $path | Should -BeExactly "$DefaultClasses|PrinterDevices"
     }
@@ -149,10 +150,17 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
             Should -Throw -ExpectedMessage '*could not read device classes*'
     }
 
+    It 'requires a Groups file without a UTF-8 BOM when selecting classes' {
+        $path = Join-Path $PSScriptRoot 'fixtures\bad-bom-Groups.xml'
+        { Get-SecuredClassValue -Path $path } | Should -Throw -ExpectedMessage '*without a BOM*'
+    }
+
     It 'stops when the Groups file cannot provide any groups' -ForEach @(
         @{ Text = '<Groups><Group>' }
         @{ Text = '<PolicyRules/>' }
         @{ Text = '<Groups/>' }
+        @{ Text = '<PolicyRules><PolicyRule Id="rule"><Entry/></PolicyRule></PolicyRules>' }
+        @{ Text = '<!DOCTYPE Groups><Groups><Group Id="group"/></Groups>' }
     ) {
         $path = Join-Path $TestDrive 'broken.xml'
         [System.IO.File]::WriteAllText($path, $Text)

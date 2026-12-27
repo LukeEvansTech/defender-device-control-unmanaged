@@ -169,14 +169,39 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Start-DcTranscript { 'test.log' }
                 Mock Stop-Transcript { }
                 Mock Test-DefenderDcPolicyXml { $true }
-                Mock Get-Content { throw 'read failed' } -ParameterFilter { $LiteralPath -like '*PolicyGroups.xml' }
+                Mock Read-DcPolicyXml { throw 'read failed' } -ParameterFilter { $AsDocument -and $Path -like '*PolicyGroups.xml' }
                 Mock Remove-DcPolicy { }
                 Mock Invoke-DcRegistryWrites { }
                 Mock Update-MpSignature { }
 
                 { Set-DefenderDcPolicy -Mode Audit -SkipGpUpdate -Confirm:$false } |
-                    Should -Throw -ExpectedMessage '*could not read device classes*'
+                    Should -Throw -ExpectedMessage '*could not read device classes*read failed*'
                 Should -Invoke Test-DefenderDcPolicyXml -Times 2 -Exactly
+                Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+            }
+        }
+
+        It 'leaves the registry unchanged if the Groups file disappears after validation' {
+            $tempGroups = Join-Path $TestDrive 'Groups.xml'
+            [System.IO.File]::WriteAllText($tempGroups, '<Groups><Group Id="group"><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>')
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TempGroups = $tempGroups } {
+                param($TempGroups)
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { '/tmp/fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Test-DcXmlWithMpCmdRun {
+                    if ($Kind -eq 'Groups') { [System.IO.File]::Delete($TempGroups) }
+                }
+                Mock Remove-DcPolicy { }
+                Mock Invoke-DcRegistryWrites { }
+                Mock Update-MpSignature { }
+
+                { Set-DefenderDcPolicy -Mode Audit -GroupsXmlPath $TempGroups -SkipGpUpdate -Confirm:$false } |
+                    Should -Throw -ExpectedMessage '*file not found*'
+
+                Should -Invoke Test-DcXmlWithMpCmdRun -Times 2 -Exactly
                 Should -Invoke Remove-DcPolicy -Times 0 -Exactly
                 Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
             }

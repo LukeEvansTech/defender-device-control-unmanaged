@@ -26,10 +26,8 @@ function Get-DcRegistryManifest {
 
     # Only a readable Groups document can determine the secured classes.
     try {
-        $text = Get-Content -LiteralPath $GroupsXmlPath -Raw -ErrorAction Stop
-        $doc = ConvertFrom-DcPolicyXml -Text $text -ErrorAction Stop
-        if ($doc.DocumentElement.LocalName -ne 'Groups' -or
-            $null -eq $doc.DocumentElement.SelectSingleNode("*[local-name()='Group']")) {
+        $doc = Read-DcPolicyXml -Path $GroupsXmlPath -AsDocument -ErrorAction Stop
+        if ($doc.DocumentElement.LocalName -ne 'Groups') {
             throw 'Expected a Groups document with at least one Group.'
         }
     } catch {

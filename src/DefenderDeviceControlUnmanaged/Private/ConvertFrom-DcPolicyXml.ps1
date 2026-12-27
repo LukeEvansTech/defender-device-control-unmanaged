@@ -10,6 +10,7 @@ function ConvertFrom-DcPolicyXml {
     $settings = New-Object System.Xml.XmlReaderSettings
     $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
     $settings.XmlResolver = $null
+    $settings.CloseInput = $true
     $reader = [System.Xml.XmlReader]::Create([System.IO.StringReader]::new($Text), $settings)
     try {
         $doc = New-Object System.Xml.XmlDocument
