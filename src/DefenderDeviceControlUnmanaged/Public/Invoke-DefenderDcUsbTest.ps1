@@ -35,7 +35,8 @@ function Invoke-DefenderDcUsbTest {
     Switch. If set, skip the final rollback and leave DC at -StartMode after
     the setter completes. If the setter stops partway through a change, the
     test restores the saved values even with this switch. Default: put back
-    the registry values that were there before the test began.
+    the registry values that were there before the test began, including
+    when verification or the manual test stops with an error.
 
 .EXAMPLE
     Invoke-DefenderDcUsbTest -Drive E:
@@ -95,6 +96,7 @@ function Invoke-DefenderDcUsbTest {
     $finished      = $false
     $preMode       = $null
     $eventsCaptured = 0
+    $testError     = $null
 
     try {
         Write-Host ""
@@ -175,6 +177,7 @@ function Invoke-DefenderDcUsbTest {
             Write-Host ""
             Write-Host "[3/7] Apply DC -Mode $StartMode" -ForegroundColor Cyan
             Write-Host "----------------------------------------------------------------" -ForegroundColor DarkGray
+            # The outer ShouldProcess covers the temporary change and its rollback.
             Set-DefenderDcPolicy -Mode $StartMode -ApplyStarted ([ref]$applyStarted) -Confirm:$false -ErrorAction Stop
             $setterReturned = $true
 
@@ -224,6 +227,9 @@ function Invoke-DefenderDcUsbTest {
             Write-Host "  Preview only. Skipping policy apply, manual prompt, event lookup and rollback." -ForegroundColor Yellow
         }
         $finished = $true
+    } catch {
+        $testError = $_
+        throw
     } finally {
         try {
             # Phase 7 also runs after interrupted verification, prompts and writes.
@@ -232,13 +238,13 @@ function Invoke-DefenderDcUsbTest {
                 $ConfirmPreference = 'None'
                 Write-Host "[7/7] Restore pre-test DC state" -ForegroundColor Cyan
                 Write-Host "  Putting back the $($savedValues.Count) saved registry values (pre-test mode: $preMode)." -ForegroundColor DarkGray
-                Remove-DcPolicy -ErrorAction Stop
+                Remove-DcPolicy -Confirm:$false -ErrorAction Stop
                 if ($savedValues.Count -gt 0) {
-                    Invoke-DcRegistryWrites -Manifest $savedValues.ToArray() -ErrorAction Stop
+                    Invoke-DcRegistryWrites -Manifest $savedValues.ToArray() -Confirm:$false -ErrorAction Stop
                     # Invoke-DcRegistryWrites creates every policy key; drop the ones that were absent.
                     foreach ($path in $script:DcRulesKey, $script:DcGroupsKey, $script:DcRoot) {
                         if ($absentKeys -contains $path -and (Test-Path -LiteralPath $path)) {
-                            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+                            Remove-Item -LiteralPath $path -Recurse -Force -Confirm:$false -ErrorAction Stop
                         }
                     }
                 }
@@ -253,6 +259,8 @@ function Invoke-DefenderDcUsbTest {
                     $failureRef.Value++
                     Write-Warning 'Policy values restored, but the signature update failed.'
                 }
+            } elseif ($setterReturned -and $KeepDcApplied) {
+                Write-Host "  -KeepDcApplied set; leaving DC at $StartMode." -ForegroundColor Yellow
             }
             if ($finished) {
                 Write-Host ""
@@ -266,7 +274,10 @@ function Invoke-DefenderDcUsbTest {
                 Write-Host "================================================================" -ForegroundColor Cyan
             }
         } catch {
-            throw "USB test cleanup failed. Check the registered policy. $($_.Exception.Message)"
+            if ($null -eq $testError) { throw }
+            throw [System.AggregateException]::new(
+                "USB test failed: $($testError.Exception.Message) USB test cleanup failed. Check the registered policy. $($_.Exception.Message)",
+                [System.Exception[]]@($testError.Exception, $_.Exception))
         } finally {
             # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
             # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The

@@ -340,6 +340,77 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                 }
             }
 
+            It 'restores the typed policy once when <Phase> stops' -ForEach @(
+                @{ Phase = 'verification' }
+                @{ Phase = 'prompt' }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Phase = $Phase } {
+                    param($Phase)
+                    $script:FakePolicy = [pscustomobject]@{ Mode = 'Enforce'; FeaturesDeviceControlEnabled = 1 }
+                    $script:FakeRegistry[$script:DcRoot] = @{ DefaultEnforcement = @{ Kind = 'DWord'; Data = 1 } }
+                    $script:FakeRegistry[$script:DcGroupsKey] = @{ PolicyGroups = @{ Kind = 'ExpandString'; Data = '%ProgramFiles%\Custom\Groups.xml' } }
+                    $script:FakeRegistry[$script:DcRulesKey] = @{ PolicyRules = @{ Kind = 'String'; Data = 'C:\Program Files\Custom\Rules.xml' } }
+                    $script:FakeRegistry[$script:DcFeatures] = @{ DeviceControlEnabled = @{ Kind = 'DWord'; Data = 1 } }
+
+                    if ($Phase -eq 'verification') {
+                        Mock Test-DefenderDcPolicy { throw 'verification stopped' }
+                    } else {
+                        Mock Read-Host { throw 'prompt stopped' }
+                    }
+
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage "*$Phase stopped*"
+
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove, write'
+                    $lines = $script:Restored | ForEach-Object { "$($_.Path)|$($_.Name)|$($_.Type)|$($_.Value)" }
+                    $lines | Should -Be @(
+                        "$script:DcRoot|DefaultEnforcement|DWord|1"
+                        "$script:DcGroupsKey|PolicyGroups|ExpandString|%ProgramFiles%\Custom\Groups.xml"
+                        "$script:DcRulesKey|PolicyRules|String|C:\Program Files\Custom\Rules.xml"
+                        "$script:DcFeatures|DeviceControlEnabled|DWord|1"
+                    )
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'reports both the test and restore errors and stops the transcript' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Read-Host { throw 'prompt stopped' }
+                    Mock Remove-DcPolicy { throw 'cleanup stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } |
+                        Should -Throw -ExpectedMessage '*prompt stopped*cleanup stopped*'
+                    Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'propagates a restore error after a completed test' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Remove-DcPolicy { throw 'cleanup stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cleanup stopped*'
+                    Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'respects -KeepDcApplied even when verification stops' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Test-DefenderDcPolicy { throw 'verification stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -KeepDcApplied -Confirm:$false } | Should -Throw -ExpectedMessage '*verification stopped*'
+                    $script:Calls -join ', ' | Should -Be 'set Audit'
+                }
+            }
+
+            It 'does not restore on preview or a failed apply' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $null = Invoke-DefenderDcUsbTest -Drive E -WhatIf
+                    Mock Set-DefenderDcPolicy { throw 'apply stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*apply stopped*'
+                    Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                    Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+                    Should -Invoke Test-DefenderDcPolicy -Times 0 -Exactly
+                }
+            }
+
             It 'does not restore with -KeepDcApplied' {
                 InModuleScope DefenderDeviceControlUnmanaged {
                     $null = Invoke-DefenderDcUsbTest -Drive E -StartMode Enforce -KeepDcApplied -Confirm:$false
