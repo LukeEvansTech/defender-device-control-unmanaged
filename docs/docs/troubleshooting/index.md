@@ -201,32 +201,22 @@ write blocked.
 **Probe:**
 
 ```powershell
-# Is the device enumerated as RemovableMediaDevices?
-Get-Disk | Where-Object BusType -in 'USB','SD' | Select-Object Number, FriendlyName, BusType, IsBoot
-$diskNumber = <number from above>
-Get-PnpDevice -InstanceId (Get-Disk -Number $diskNumber).Path | Select-Object Class, ClassGuid, FriendlyName
+# Replace E with the drive letter of the volume you are testing.
+Get-Volume -DriveLetter E | Select-Object DriveLetter, DriveType
 ```
-
-Look at `ClassGuid`. Compare to:
-
-- Removable Media: `{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}`
-- Fixed disks (NOT covered): `{53f56307-b6bf-11d0-94f2-00a0c91efb8b}`
-
-Some USB enclosures (particularly large external HDDs) report as
-`Fixed` rather than `Removable` -- neither the Defender DC policy nor
-the kernel-filter RSA surface catches them under this configuration.
 
 **Fix:**
 
-- **Device enumerated as Fixed.** This is out of scope for the current
-  policy set. The Defender DC policy targets the RemovableMedia class
-  GUID. This module has no rule for USB disks that report as Fixed
-  today, and Microsoft's reference lists no descriptor for them. See
-  [Disks that report as Fixed](../howto/extend-device-categories.md#disks-that-report-as-fixed).
+The starter group uses `PrimaryId` set to `RemovableMediaDevices`.
+If `DriveType` is `Fixed`, the starter policy has no specific rule for
+that type. See [Disks that report as Fixed](../howto/extend-device-categories.md#disks-that-report-as-fixed).
+
+`DriveType` describes the volume as Windows sees it. Verify enforcement
+on the actual device before relying on the result.
 
 **See also:**
 
-- [FAQ: Class-GUID mismatch](../faq.md#q-class-mismatch)
+- [FAQ on USB disks that report as Fixed](../faq.md#q-class-mismatch)
 
 ---
 
