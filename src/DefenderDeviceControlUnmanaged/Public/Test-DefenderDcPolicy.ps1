@@ -101,9 +101,12 @@ function Test-DefenderDcPolicy {
             -not [string]::IsNullOrEmpty($groupsXml) -and (Test-Path -LiteralPath $groupsXml -PathType Leaf)
         } 'file at the registered path must exist' $failureRef
 
+        # Share the parsed records across the check scriptblocks.
+        $policy = @{ Groups = @(); Rules = @() }
         Write-DcCheckResult 'Policy Groups XML parses with at least one Group' {
             if ([string]::IsNullOrEmpty($groupsXml) -or -not (Test-Path -LiteralPath $groupsXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $groupsXml).Count -ge 1
+            $policy.Groups = @(Read-DcPolicyXml -Path $groupsXml)
+            $policy.Groups.Count -ge 1 -and $policy.Groups[0].Kind -eq 'Group'
         } 'must contain at least one <Group> element' $failureRef
 
         Write-DcCheckResult 'Policy Rules\PolicyRules REG_SZ exists' {
@@ -116,13 +119,27 @@ function Test-DefenderDcPolicy {
 
         Write-DcCheckResult 'Policy Rules XML parses with at least one PolicyRule' {
             if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $rulesXml).Count -ge 1
+            $policy.Rules = @(Read-DcPolicyXml -Path $rulesXml)
+            $policy.Rules.Count -ge 1 -and $policy.Rules[0].Kind -eq 'Rule'
         } 'must contain at least one <PolicyRule> element' $failureRef
+
+        Write-DcCheckResult 'Policy rules reference registered groups' {
+            if (-not $policy.Groups.Count -or -not $policy.Rules.Count) { return $false }
+            $ids = @($policy.Groups | ForEach-Object { $_.Id.Trim() })
+            foreach ($rule in $policy.Rules) {
+                $node = ([xml]$rule.RawXml).DocumentElement
+                if ($null -eq $node.SelectSingleNode('IncludedIdList/GroupId')) { return $false }
+                foreach ($ref in $node.SelectNodes('IncludedIdList/GroupId | ExcludedIdList/GroupId')) {
+                    if ($ref.InnerText.Trim() -notin $ids) { return $false }
+                }
+            }
+            $true
+        } 'each rule must include a group and all GroupId values must exist in the Groups XML' $failureRef
 
         $expectedType = if ($ExpectMode -eq 'Audit') { 'AuditAllowed' } else { 'Deny' }
         Write-DcCheckResult "Rules XML uses Entry Type=$expectedType (matches ExpectMode)" {
-            if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
-            foreach ($r in (Read-DcPolicyXml -Path $rulesXml)) {
+            if (-not $policy.Rules.Count) { return $false }
+            foreach ($r in $policy.Rules) {
                 if ($r.EntryTypes -notcontains $expectedType) { return $false }
             }
             $true

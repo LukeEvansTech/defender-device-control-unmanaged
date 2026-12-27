@@ -15,7 +15,7 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
         $script:ShippedRules = Join-Path $PolicyDir 'PolicyRules.Enforce.xml'
 
         $script:PrinterGroup = '<Group Id="{a1b2c3d4-0000-0000-0000-000000000001}" Type="Device"><MatchType>MatchAny</MatchType><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group>'
-        $script:PrinterRule = '<PolicyRule Id="{a1b2c3d4-0000-0000-0000-000000000002}"><Entry Id="{a1b2c3d4-0000-0000-0000-000000000003}"><Type>Deny</Type><Options>0</Options><AccessMask>64</AccessMask></Entry></PolicyRule>'
+        $script:PrinterRule = '<PolicyRule Id="{a1b2c3d4-0000-0000-0000-000000000002}"><IncludedIdList><GroupId>{a1b2c3d4-0000-0000-0000-000000000001}</GroupId></IncludedIdList><Entry Id="{a1b2c3d4-0000-0000-0000-000000000003}"><Type>Deny</Type><Options>0</Options><AccessMask>64</AccessMask></Entry></PolicyRule>'
 
         function Save-PolicyXml {
             param([string] $Name, [string] $Text)
@@ -95,11 +95,40 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
     }
 
     It 'passes a policy with one rule and one group that has no PrimaryId' {
-        $group = '<Group Id="{a1b2c3d4-0000-0000-0000-000000000004}"><DescriptorIdList><VID_PID>1234_5678</VID_PID></DescriptorIdList></Group>'
+        $group = '<Group Id="{a1b2c3d4-0000-0000-0000-000000000001}"><DescriptorIdList><VID_PID>1234_5678</VID_PID></DescriptorIdList></Group>'
         $groups = Save-PolicyXml -Name 'Groups.xml' -Text "<Groups>$group</Groups>"
         $rules = Save-PolicyXml -Name 'Rules.xml' -Text "<PolicyRules>$PrinterRule</PolicyRules>"
         Get-PolicyTestResult -GroupsXmlPath $groups -RulesXmlPath $rules -SecuredClasses $DefaultClasses |
             Should -BeTrue
+    }
+
+    It 'fails when the shipped rules reference a missing group' {
+        [xml]$doc = [System.IO.File]::ReadAllText($ShippedGroups)
+        $null = $doc.Groups.RemoveChild($doc.Groups.Group[1])
+        $groups = Save-PolicyXml -Name 'Groups.xml' -Text $doc.OuterXml
+        Get-PolicyTestResult -GroupsXmlPath $groups -RulesXmlPath $ShippedRules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+
+    It 'fails when the rules document is also used for the groups' {
+        Get-PolicyTestResult -GroupsXmlPath $ShippedRules -RulesXmlPath $ShippedRules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+
+    It 'fails when an excluded group is missing' {
+        $text = [System.IO.File]::ReadAllText($ShippedRules).Replace('<ExcludedIdList></ExcludedIdList>',
+            '<ExcludedIdList><GroupId>missing</GroupId></ExcludedIdList>')
+        $rules = Save-PolicyXml -Name 'Rules.xml' -Text $text
+        Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $rules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
+    }
+
+    It 'fails a rule with no included group' {
+        [xml]$doc = [System.IO.File]::ReadAllText($ShippedRules)
+        $doc.PolicyRules.PolicyRule[0].IncludedIdList.RemoveAll()
+        $rules = Save-PolicyXml -Name 'Rules.xml' -Text $doc.OuterXml
+        Get-PolicyTestResult -GroupsXmlPath $ShippedGroups -RulesXmlPath $rules -SecuredClasses $DefaultClasses |
+            Should -BeFalse
     }
 
     It 'fails a policy without a group' {
