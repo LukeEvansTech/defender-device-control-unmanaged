@@ -119,6 +119,14 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     Mock Test-Path { $script:FakeRegistry.ContainsKey("$LiteralPath") }
                     Mock Get-Item {
                         $key = [pscustomobject]@{ Data = $script:FakeRegistry["$LiteralPath"] }
+                        $prefix = "$LiteralPath\"
+                        $children = @(
+                            foreach ($path in $script:FakeRegistry.Keys) {
+                                if ($path.StartsWith($prefix)) { $path.Substring($prefix.Length).Split('\')[0] }
+                            }
+                        )
+                        $key | Add-Member -MemberType NoteProperty -Name Children -Value $children
+                        $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { $this.Children }
                         $key | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { @($this.Data.Keys) }
                         $key | Add-Member -MemberType ScriptMethod -Name GetValueKind -Value { $this.Data[$args[0]].Kind }
                         $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { $this.Data[$args[0]].Data }
@@ -244,6 +252,69 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     ) | Sort-Object)
                     $script:Restored[-1].Name | Should -Be 'DeviceControlEnabled'
                     Should -Invoke Update-MpSignature -Times 1 -Exactly
+                }
+            }
+
+            It 'preserves an additional key below <parent> by stopping before apply' -ForEach @(
+                @{ Parent = 'root' }
+                @{ Parent = 'rules' }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Parent = $Parent } {
+                    param($Parent)
+                    $script:FakeRegistry[$script:DcRoot] = @{}
+                    $script:FakeRegistry[$script:DcRulesKey] = @{}
+                    $base = if ($Parent -eq 'root') { $script:DcRoot } else { $script:DcRulesKey }
+                    $extra = "$base\Extra"
+                    $script:FakeRegistry[$extra] = @{ Data = @{ Kind = 'DWord'; Data = 2 } }
+                    Mock Set-DefenderDcPolicy {
+                        foreach ($path in @($script:FakeRegistry.Keys)) {
+                            if ($path -eq $script:DcRoot -or $path.StartsWith("$script:DcRoot\")) {
+                                $script:FakeRegistry.Remove($path)
+                            }
+                        }
+                    }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cannot save all policy subkeys*'
+                    Should -Invoke Set-DefenderDcPolicy -Times 0 -Exactly
+                    $script:FakeRegistry[$extra].Data.Data | Should -Be 2
+                }
+            }
+
+            It 'stops before apply for <Reason>' -ForEach @(
+                @{ Reason = 'an unavailable value'; ValueName = 'Extra'; Kind = 'String'; Data = $null }
+                @{ Reason = 'an unknown value type'; ValueName = 'Extra'; Kind = 'Unknown'; Data = 1 }
+                @{ Reason = 'a reserved name'; ValueName = '(default)'; Kind = 'String'; Data = 'saved' }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{
+                    ValueName = $ValueName
+                    Kind = $Kind
+                    Data = $Data
+                } {
+                    param($ValueName, $Kind, $Data)
+                    $script:FakeRegistry[$script:DcRoot] = @{}
+                    $script:FakeRegistry[$script:DcRoot][$ValueName] = @{ Kind = $Kind; Data = $Data }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } |
+                        Should -Throw -ExpectedMessage '*cannot restore a policy value exactly*'
+                    Should -Invoke Set-DefenderDcPolicy -Times 0 -Exactly
+                    Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                }
+            }
+
+            It 'retains the unnamed value and empty string data' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakeRegistry[$script:DcRoot] = @{ '' = @{ Kind = 'String'; Data = '' } }
+                    $null = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
+                    $script:Restored[0].Name | Should -Be '(default)'
+                    $script:Restored[0].Value | Should -BeExactly ''
+                }
+            }
+
+            It 'preserves an empty tree by stopping before apply' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakeRegistry[$script:DcRoot] = @{}
+                    Mock Set-DefenderDcPolicy { $script:FakeRegistry.Clear() }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*only empty keys*'
+                    Should -Invoke Set-DefenderDcPolicy -Times 0 -Exactly
+                    $script:FakeRegistry.ContainsKey($script:DcRoot) | Should -BeTrue
                 }
             }
 

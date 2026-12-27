@@ -132,21 +132,41 @@ function Invoke-DefenderDcUsbTest {
         $savedValues = New-Object System.Collections.Generic.List[object]
         $absentKeys  = New-Object System.Collections.Generic.List[string]
         foreach ($path in $script:DcRoot, $script:DcGroupsKey, $script:DcRulesKey, $script:DcFeatures) {
-            if (-not (Test-Path -LiteralPath $path)) {
+            if (-not (Test-Path -LiteralPath $path -ErrorAction Stop)) {
                 $absentKeys.Add($path)
                 continue
             }
             $key = Get-Item -LiteralPath $path -ErrorAction Stop
-            foreach ($name in $key.GetValueNames()) {
-                if ($path -eq $script:DcFeatures -and $name -ne 'DeviceControlEnabled') { continue }
-                $savedValues.Add([pscustomobject]@{
-                    Path  = $path
-                    Name  = if ($name) { $name } else { '(default)' }
-                    Type  = $key.GetValueKind($name)
-                    Value = $key.GetValue($name, $null, 'DoNotExpandEnvironmentNames')
-                })
+            try {
+                if ($path -ne $script:DcFeatures) {
+                    foreach ($child in $key.GetSubKeyNames()) {
+                        if ("$path\$child" -notin $script:DcGroupsKey, $script:DcRulesKey) {
+                            throw "USB test cannot save all policy subkeys under '$path'. Nothing was changed."
+                        }
+                    }
+                }
+                foreach ($name in $key.GetValueNames()) {
+                    if ($path -eq $script:DcFeatures -and $name -ne 'DeviceControlEnabled') { continue }
+                    $kind = $key.GetValueKind($name)
+                    $data = $key.GetValue($name, $null, 'DoNotExpandEnvironmentNames')
+                    # New-ItemProperty reserves '(default)' for the unnamed value.
+                    if ($name -eq '(default)' -or $kind -eq 'Unknown' -or $null -eq $data) {
+                        throw 'USB test cannot restore a policy value exactly. Nothing was changed.'
+                    }
+                    $savedValues.Add([pscustomobject]@{
+                        Path  = $path
+                        Name  = if ($name) { $name } else { '(default)' }
+                        Type  = $kind
+                        Value = $data
+                    })
+                }
+            } finally {
+                $key.Close()
             }
-            $key.Close()
+        }
+        # With no values the restore skips the helper that recreates keys.
+        if ($savedValues.Count -eq 0 -and $absentKeys -notcontains $script:DcRoot) {
+            throw 'USB test cannot restore a policy tree with only empty keys. Nothing was changed.'
         }
         Write-Host "  Saved $($savedValues.Count) registry values." -ForegroundColor DarkGray
 
