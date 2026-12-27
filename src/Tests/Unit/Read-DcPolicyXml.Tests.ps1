@@ -1,5 +1,6 @@
 BeforeAll {
     $script:ModuleRoot = Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged'
+    . (Join-Path $ModuleRoot 'Private\ConvertFrom-DcPolicyXml.ps1')
     . (Join-Path $ModuleRoot 'Private\Read-DcPolicyXml.ps1')
     $script:PolicyDir = Join-Path $ModuleRoot 'policy'
 }

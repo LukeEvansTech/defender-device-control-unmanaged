@@ -113,12 +113,20 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     Mock Test-DefenderDcPolicy { $true }
                     Mock Read-Host { }
                     Mock Get-WinEvent { @() }
-                    Mock gpupdate.exe { }
+                    Mock gpupdate.exe { Set-Variable -Name LASTEXITCODE -Value 0 -Scope Global }
                     Mock Update-MpSignature { }
 
                     Mock Test-Path { $script:FakeRegistry.ContainsKey("$LiteralPath") }
                     Mock Get-Item {
                         $key = [pscustomobject]@{ Data = $script:FakeRegistry["$LiteralPath"] }
+                        $prefix = "$LiteralPath\"
+                        $children = @(
+                            foreach ($path in $script:FakeRegistry.Keys) {
+                                if ($path.StartsWith($prefix)) { $path.Substring($prefix.Length).Split('\')[0] }
+                            }
+                        )
+                        $key | Add-Member -MemberType NoteProperty -Name Children -Value $children
+                        $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { $this.Children }
                         $key | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { @($this.Data.Keys) }
                         $key | Add-Member -MemberType ScriptMethod -Name GetValueKind -Value { $this.Data[$args[0]].Kind }
                         $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { $this.Data[$args[0]].Data }
@@ -127,7 +135,10 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     }
                     Mock Remove-Item { $script:FakeRegistry.Remove("$LiteralPath") }
 
-                    Mock Set-DefenderDcPolicy { $script:Calls.Add("set $Mode") }
+                    Mock Set-DefenderDcPolicy {
+                        $ApplyStarted.Value = $true
+                        $script:Calls.Add("set $Mode")
+                    }
                     Mock Remove-DcPolicy { $script:Calls.Add('remove') }
                     Mock Invoke-DcRegistryWrites {
                         $script:Calls.Add('write')
@@ -137,6 +148,67 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                             if (-not $script:FakeRegistry.ContainsKey($path)) { $script:FakeRegistry[$path] = @{} }
                         }
                     }
+                }
+            }
+
+            It 'restores after verification throws and propagates the error' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakeRegistry[$script:DcRulesKey] = @{ PolicyRules = @{ Kind = 'String'; Data = 'original.xml' } }
+                    Mock Test-DefenderDcPolicy { throw 'verification failed' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*verification failed*'
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove, write'
+                    $script:Restored[0].Value | Should -Be 'original.xml'
+                    Should -Invoke gpupdate.exe -Times 1 -Exactly
+                    Should -Invoke Update-MpSignature -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'restores after a partial apply with KeepDcApplied set to <Keep>' -ForEach @(
+                @{ Keep = $false }
+                @{ Keep = $true }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Keep = $Keep } {
+                    param($Keep)
+                    $keepApplied = $Keep
+                    $script:FakeRegistry[$script:DcRoot] = @{ DefaultEnforcement = @{ Kind = 'DWord'; Data = 2 } }
+                    Mock Set-DefenderDcPolicy {
+                        $ApplyStarted.Value = $true
+                        $script:FakeRegistry.Clear()
+                        throw 'apply failed'
+                    }
+                    { Invoke-DefenderDcUsbTest -Drive E -KeepDcApplied:$keepApplied -Confirm:$false } |
+                        Should -Throw -ExpectedMessage '*apply failed*'
+                    $script:Restored[0].Value | Should -Be 2
+                    Should -Invoke gpupdate.exe -Times 1 -Exactly
+                }
+            }
+
+            It 'counts a failed signature refresh after restoring the policy' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Update-MpSignature { throw 'refresh failed' }
+                    $result = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
+                    $result.Failures | Should -Be 1
+                    Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'does not roll back a validation error before the first change' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Set-DefenderDcPolicy { throw 'validation failed' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*validation failed*'
+                    Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                    Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+                }
+            }
+
+            It 'reports a restore error and still closes the transcript' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Read-Host { throw 'prompt interrupted' }
+                    Mock Remove-DcPolicy { throw 'restore failed' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cleanup failed*restore failed*'
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
                 }
             }
 
@@ -184,6 +256,69 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                 }
             }
 
+            It 'preserves an additional key below <parent> by stopping before apply' -ForEach @(
+                @{ Parent = 'root' }
+                @{ Parent = 'rules' }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Parent = $Parent } {
+                    param($Parent)
+                    $script:FakeRegistry[$script:DcRoot] = @{}
+                    $script:FakeRegistry[$script:DcRulesKey] = @{}
+                    $base = if ($Parent -eq 'root') { $script:DcRoot } else { $script:DcRulesKey }
+                    $extra = "$base\Extra"
+                    $script:FakeRegistry[$extra] = @{ Data = @{ Kind = 'DWord'; Data = 2 } }
+                    Mock Set-DefenderDcPolicy {
+                        foreach ($path in @($script:FakeRegistry.Keys)) {
+                            if ($path -eq $script:DcRoot -or $path.StartsWith("$script:DcRoot\")) {
+                                $script:FakeRegistry.Remove($path)
+                            }
+                        }
+                    }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cannot save all policy subkeys*'
+                    Should -Invoke Set-DefenderDcPolicy -Times 0 -Exactly
+                    $script:FakeRegistry[$extra].Data.Data | Should -Be 2
+                }
+            }
+
+            It 'stops before apply for <Reason>' -ForEach @(
+                @{ Reason = 'an unavailable value'; ValueName = 'Extra'; Kind = 'String'; Data = $null }
+                @{ Reason = 'an unknown value type'; ValueName = 'Extra'; Kind = 'Unknown'; Data = 1 }
+                @{ Reason = 'a reserved name'; ValueName = '(default)'; Kind = 'String'; Data = 'saved' }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{
+                    ValueName = $ValueName
+                    Kind = $Kind
+                    Data = $Data
+                } {
+                    param($ValueName, $Kind, $Data)
+                    $script:FakeRegistry[$script:DcRoot] = @{}
+                    $script:FakeRegistry[$script:DcRoot][$ValueName] = @{ Kind = $Kind; Data = $Data }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } |
+                        Should -Throw -ExpectedMessage '*cannot restore a policy value exactly*'
+                    Should -Invoke Set-DefenderDcPolicy -Times 0 -Exactly
+                    Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                }
+            }
+
+            It 'retains the unnamed value and empty string data' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakeRegistry[$script:DcRoot] = @{ '' = @{ Kind = 'String'; Data = '' } }
+                    $null = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
+                    $script:Restored[0].Name | Should -Be '(default)'
+                    $script:Restored[0].Value | Should -BeExactly ''
+                }
+            }
+
+            It 'preserves an empty tree by stopping before apply' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $script:FakeRegistry[$script:DcRoot] = @{}
+                    Mock Set-DefenderDcPolicy { $script:FakeRegistry.Clear() }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*only empty keys*'
+                    Should -Invoke Set-DefenderDcPolicy -Times 0 -Exactly
+                    $script:FakeRegistry.ContainsKey($script:DcRoot) | Should -BeTrue
+                }
+            }
+
             It 'leaves a value and a key absent when they were absent before the test' {
                 InModuleScope DefenderDeviceControlUnmanaged {
                     $script:FakePolicy = [pscustomobject]@{ Mode = 'Off'; FeaturesDeviceControlEnabled = 0 }
@@ -203,6 +338,77 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
                     $null = Invoke-DefenderDcUsbTest -Drive E -Confirm:$false
 
                     $script:Calls -join ', ' | Should -Be 'set Audit, remove'
+                }
+            }
+
+            It 'restores the typed policy once when <Phase> stops' -ForEach @(
+                @{ Phase = 'verification' }
+                @{ Phase = 'prompt' }
+            ) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Phase = $Phase } {
+                    param($Phase)
+                    $script:FakePolicy = [pscustomobject]@{ Mode = 'Enforce'; FeaturesDeviceControlEnabled = 1 }
+                    $script:FakeRegistry[$script:DcRoot] = @{ DefaultEnforcement = @{ Kind = 'DWord'; Data = 1 } }
+                    $script:FakeRegistry[$script:DcGroupsKey] = @{ PolicyGroups = @{ Kind = 'ExpandString'; Data = '%ProgramFiles%\Custom\Groups.xml' } }
+                    $script:FakeRegistry[$script:DcRulesKey] = @{ PolicyRules = @{ Kind = 'String'; Data = 'C:\Program Files\Custom\Rules.xml' } }
+                    $script:FakeRegistry[$script:DcFeatures] = @{ DeviceControlEnabled = @{ Kind = 'DWord'; Data = 1 } }
+
+                    if ($Phase -eq 'verification') {
+                        Mock Test-DefenderDcPolicy { throw 'verification stopped' }
+                    } else {
+                        Mock Read-Host { throw 'prompt stopped' }
+                    }
+
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage "*$Phase stopped*"
+
+                    $script:Calls -join ', ' | Should -Be 'set Audit, remove, write'
+                    $lines = $script:Restored | ForEach-Object { "$($_.Path)|$($_.Name)|$($_.Type)|$($_.Value)" }
+                    $lines | Should -Be @(
+                        "$script:DcRoot|DefaultEnforcement|DWord|1"
+                        "$script:DcGroupsKey|PolicyGroups|ExpandString|%ProgramFiles%\Custom\Groups.xml"
+                        "$script:DcRulesKey|PolicyRules|String|C:\Program Files\Custom\Rules.xml"
+                        "$script:DcFeatures|DeviceControlEnabled|DWord|1"
+                    )
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'reports both the test and restore errors and stops the transcript' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Read-Host { throw 'prompt stopped' }
+                    Mock Remove-DcPolicy { throw 'cleanup stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } |
+                        Should -Throw -ExpectedMessage '*prompt stopped*cleanup stopped*'
+                    Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'propagates a restore error after a completed test' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Remove-DcPolicy { throw 'cleanup stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*cleanup stopped*'
+                    Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+                    Should -Invoke Stop-Transcript -Times 1 -Exactly
+                }
+            }
+
+            It 'respects -KeepDcApplied even when verification stops' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    Mock Test-DefenderDcPolicy { throw 'verification stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -KeepDcApplied -Confirm:$false } | Should -Throw -ExpectedMessage '*verification stopped*'
+                    $script:Calls -join ', ' | Should -Be 'set Audit'
+                }
+            }
+
+            It 'does not restore on preview or a failed apply' {
+                InModuleScope DefenderDeviceControlUnmanaged {
+                    $null = Invoke-DefenderDcUsbTest -Drive E -WhatIf
+                    Mock Set-DefenderDcPolicy { throw 'apply stopped' }
+                    { Invoke-DefenderDcUsbTest -Drive E -Confirm:$false } | Should -Throw -ExpectedMessage '*apply stopped*'
+                    Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                    Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+                    Should -Invoke Test-DefenderDcPolicy -Times 0 -Exactly
                 }
             }
 

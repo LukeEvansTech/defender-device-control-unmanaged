@@ -59,26 +59,11 @@ function Test-DefenderDcPolicyXml {
         return $false
     }
 
-    # Layer 2a: BOM check
-    $bytes = [System.IO.File]::ReadAllBytes($Path)
-    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
-        Write-Error "Test-DefenderDcPolicyXml: file starts with a UTF-8 BOM. MpCmdRun rejects BOM-prefixed XML. Save the file as UTF-8 without BOM."
-        return $false
-    }
-
-    $content = Get-Content -LiteralPath $Path -Raw
-
-    # Layer 2b: <?xml ... ?> declaration check
-    if ($content.TrimStart() -match '^<\?xml') {
-        Write-Error "Test-DefenderDcPolicyXml: file begins with an xml declaration (<?xml ... ?>). MpCmdRun rejects XML files that include the declaration; remove it and start the file with the root element directly."
-        return $false
-    }
-
-    # Layer 1: structural parse
+    # Check the file format and structure on the same document we inspect below.
     try {
-        [xml]$doc = $content
+        $doc = Read-DcPolicyXml -Path $Path -AsDocument -ErrorAction Stop
     } catch {
-        Write-Error "Test-DefenderDcPolicyXml: XML failed to parse: $($_.Exception.Message)"
+        Write-Error "Test-DefenderDcPolicyXml: structural validation failed: $($_.Exception.Message)"
         return $false
     }
 
@@ -111,18 +96,6 @@ function Test-DefenderDcPolicyXml {
                 }
             }
         }
-    }
-
-    # Layer 2d: structural per-element checks via Read-DcPolicyXml — runs even when
-    # -SkipEngineValidation is set so callers (e.g. Set-DefenderDcPolicy
-    # -SkipMpCmdRunValidation) still get "every PolicyRule has at least one <Entry>"
-    # and "every Group/PolicyRule has an Id attribute" enforcement before any
-    # registry writes happen.
-    try {
-        Read-DcPolicyXml -Path $Path | Out-Null
-    } catch {
-        Write-Error "Test-DefenderDcPolicyXml: structural validation failed: $($_.Exception.Message)"
-        return $false
     }
 
     # Layer 3: engine-side via MpCmdRun (skipped silently if MpCmdRun absent)

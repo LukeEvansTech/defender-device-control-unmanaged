@@ -24,29 +24,20 @@ function Get-DcRegistryManifest {
     # docs/docs/howto/extend-device-categories.md (Step 2).
     $knownClasses = @('RemovableMediaDevices', 'CdRomDevices', 'WpdDevices', 'PrinterDevices')
 
-    # Collect the classes the groups use. A file that is missing or cannot be
-    # parsed adds no class; Set-DefenderDcPolicy validates the file beforehand.
-    $groupClasses = @()
-    if ([System.IO.File]::Exists($GroupsXmlPath)) {
-        $settings = New-Object System.Xml.XmlReaderSettings
-        $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
-        $settings.XmlResolver = $null
-        try {
-            # Get-Content decodes the file the same way as Test-DefenderDcPolicyXml.
-            $text = Get-Content -LiteralPath $GroupsXmlPath -Raw -ErrorAction Stop
-            $reader = [System.Xml.XmlReader]::Create([System.IO.StringReader]::new($text), $settings)
-            $doc = New-Object System.Xml.XmlDocument
-            $doc.XmlResolver = $null
-            $doc.Load($reader)
-            $groupClasses = @(
-                $doc.SelectNodes("//*[local-name()='PrimaryId']") |
-                    ForEach-Object { $_.InnerText.Trim() } |
-                    Where-Object { $_ -ne '' }
-            )
-        } catch {
-            Write-Warning "Get-DcRegistryManifest: could not read the device classes from '$GroupsXmlPath'; only the default classes are secured. $($_.Exception.Message)"
+    # Only a readable Groups document can determine the secured classes.
+    try {
+        $doc = Read-DcPolicyXml -Path $GroupsXmlPath -AsDocument -ErrorAction Stop
+        if ($doc.DocumentElement.LocalName -ne 'Groups') {
+            throw 'Expected a Groups document with at least one Group.'
         }
+    } catch {
+        throw "Get-DcRegistryManifest: could not read device classes from '$GroupsXmlPath'. $($_.Exception.Message)"
     }
+    $groupClasses = @(
+        $doc.SelectNodes("//*[local-name()='PrimaryId']") |
+            ForEach-Object { $_.InnerText.Trim() } |
+            Where-Object { $_ -ne '' }
+    )
 
     $unknownClasses = @($groupClasses | Where-Object { $_ -notin $knownClasses })
     if ($unknownClasses.Count -gt 0) {

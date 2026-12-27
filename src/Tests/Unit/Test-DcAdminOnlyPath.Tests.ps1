@@ -50,14 +50,31 @@ Describe 'Test-DcAdminOnlyPath with given access lists (Windows-only)' -Skip:(-n
 
         # Returns the result and the warnings for a file and folder with the given lists.
         function Get-PathTestResult {
-            param([object] $FileAcl, [object] $FolderAcl, [string[]] $AdministratorSid)
+            param(
+                [object] $FileAcl, [object] $FolderAcl, [string[]] $AdministratorSid,
+                [object] $RootAcl = $AdminFolder, [string] $ReparsePath
+            )
             $path = 'C:\Policies\Rules.xml'
-            $acls = @{ $path = $FileAcl; 'C:\Policies' = $FolderAcl }
-            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Path = $path; Acls = $acls; Sids = $AdministratorSid } {
-                param($Path, $Acls, $Sids)
+            $acls = @{ $path = $FileAcl; 'C:\Policies' = $FolderAcl; 'C:\' = $RootAcl }
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{
+                Path = $path
+                Acls = $acls
+                Sids = $AdministratorSid
+                ReparsePath = $ReparsePath
+            } {
+                param($Path, $Acls, $Sids, $ReparsePath)
+                $script:ReparsePath = $ReparsePath
                 $script:TestAcls = $Acls
                 $script:TestSids = $Sids
                 Mock Get-DcAdministratorSid { $script:TestSids }
+                Mock Get-Item {
+                    $attributes = if ("$LiteralPath" -eq $script:ReparsePath) {
+                        [System.IO.FileAttributes]::ReparsePoint
+                    } else {
+                        [System.IO.FileAttributes]::Normal
+                    }
+                    [pscustomobject]@{ Attributes = $attributes }
+                }
                 Mock Get-Acl { $script:TestAcls["$LiteralPath"] }
 
                 $result = Test-DcAdminOnlyPath -Path $Path -WarningVariable warnings -WarningAction SilentlyContinue
@@ -73,6 +90,26 @@ Describe 'Test-DcAdminOnlyPath with given access lists (Windows-only)' -Skip:(-n
         )
         $script:AdminFile = Get-TestAcl -Owner $Administrators -Rules $AdminRules
         $script:AdminFolder = Get-TestAcl -Folder -Owner $Administrators -Rules $AdminRules
+    }
+
+    It 'reports a reparse point on the policy <Target>' -ForEach @(
+        @{ Target = 'file'; Reparse = 'C:\Policies\Rules.xml' }
+        @{ Target = 'folder'; Reparse = 'C:\Policies' }
+    ) {
+        $test = Get-PathTestResult -FileAcl $AdminFile -FolderAcl $AdminFolder -AdministratorSid $DefaultSids -ReparsePath $Reparse
+        $test.Result | Should -BeFalse
+        $test.Warnings[0] | Should -BeLike '*reparse point*'
+    }
+
+    It 'checks the parent of a protected folder for <right>' -ForEach @(
+        @{ Right = 'DeleteSubdirectoriesAndFiles, CreateDirectories'; Expected = $false }
+        @{ Right = 'ChangePermissions'; Expected = $false }
+        @{ Right = 'CreateDirectories'; Expected = $true }
+    ) {
+        $root = Get-TestAcl -Folder -Owner $Administrators -Rules ($AdminRules + @(, @($Users, $Right)))
+        $test = Get-PathTestResult -FileAcl $AdminFile -FolderAcl $AdminFolder -AdministratorSid $DefaultSids -RootAcl $root
+        $test.Result | Should -Be $Expected
+        if (-not $Expected) { $test.Warnings[0] | Should -BeLike "*'C:\'*" }
     }
 
     It 'passes the default permissions of a folder under Program Files' {

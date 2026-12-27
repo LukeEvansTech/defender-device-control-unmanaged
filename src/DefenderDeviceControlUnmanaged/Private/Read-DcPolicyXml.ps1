@@ -1,27 +1,62 @@
 function Read-DcPolicyXml {
     [CmdletBinding()]
-    [OutputType([pscustomobject[]])]
+    [OutputType([pscustomobject[]], [System.Xml.XmlDocument], [System.Object[]])]
     param(
         [Parameter(Mandatory)]
-        [string] $Path
+        [string] $Path,
+
+        [switch] $AsDocument
     )
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw "Read-DcPolicyXml: file not found: $Path"
     }
 
-    [xml]$doc = Get-Content -LiteralPath $Path -Raw
+    # Check the prefix and decode from one open file. Encoding.Default follows
+    # the system code page on Windows PowerShell and UTF-8 on PowerShell 7.
+    $file = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    $stream = [System.IO.File]::OpenRead($file.FullName)
+    try {
+        if ($AsDocument -and $stream.ReadByte() -eq 0xEF -and $stream.ReadByte() -eq 0xBB -and $stream.ReadByte() -eq 0xBF) {
+            throw "Read-DcPolicyXml: save the file as UTF-8 without a BOM."
+        }
+        $stream.Position = 0
+        $textReader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::Default, $true)
+        try {
+            $text = $textReader.ReadToEnd()
+        } finally {
+            $textReader.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        throw "Read-DcPolicyXml: empty document: $Path"
+    }
+    if ($AsDocument -and $text.TrimStart() -match '^<\?xml') {
+        throw "Read-DcPolicyXml: remove the xml declaration and start with the root element."
+    }
+
+    try {
+        $doc = ConvertFrom-DcPolicyXml -Text $text -ErrorAction Stop
+    } catch {
+        throw "Read-DcPolicyXml: XML failed to parse: $Path. $($_.Exception.Message)"
+    }
 
     $rootName = $doc.DocumentElement.LocalName
 
     if ($rootName -eq 'Groups') {
         $kind = 'Group'
-        $nodes = @($doc.Groups.Group)
+        $nodes = @($doc.DocumentElement.SelectNodes('Group'))
     } elseif ($rootName -eq 'PolicyRules') {
         $kind = 'Rule'
-        $nodes = @($doc.PolicyRules.PolicyRule)
+        $nodes = @($doc.DocumentElement.SelectNodes('PolicyRule'))
     } else {
         throw "Read-DcPolicyXml: $Path does not contain <Groups> or <PolicyRules> as the document element."
+    }
+
+    if ($AsDocument -and $nodes.Count -eq 0) {
+        throw "Read-DcPolicyXml: no $kind records in $Path."
     }
 
     foreach ($n in $nodes) {
@@ -45,6 +80,7 @@ function Read-DcPolicyXml {
                 }
             )
         }
+        if ($AsDocument) { continue }
         [pscustomobject]@{
             Kind       = $kind
             Id         = $idAttr.Value
@@ -52,4 +88,5 @@ function Read-DcPolicyXml {
             RawXml     = $n.OuterXml
         }
     }
+    if ($AsDocument) { return ,$doc }
 }
