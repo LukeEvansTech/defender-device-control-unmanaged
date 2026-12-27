@@ -187,18 +187,19 @@ Describe 'Set-DefenderDcPolicy' {
             [System.IO.File]::WriteAllText($tempGroups, '<Groups><Group Id="group"><DescriptorIdList><PrimaryId>PrinterDevices</PrimaryId></DescriptorIdList></Group></Groups>')
             InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TempGroups = $tempGroups } {
                 param($TempGroups)
+                $groupsPath = $TempGroups
                 Mock Test-DcIsElevated { $true }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Start-DcTranscript { '/tmp/fake.transcript.txt' }
                 Mock Stop-Transcript { }
                 Mock Test-DcXmlWithMpCmdRun {
-                    if ($Kind -eq 'Groups') { [System.IO.File]::Delete($TempGroups) }
+                    if ($Kind -eq 'Groups') { [System.IO.File]::Delete($groupsPath) }
                 }
                 Mock Remove-DcPolicy { }
                 Mock Invoke-DcRegistryWrites { }
                 Mock Update-MpSignature { }
 
-                { Set-DefenderDcPolicy -Mode Audit -GroupsXmlPath $TempGroups -SkipGpUpdate -Confirm:$false } |
+                { Set-DefenderDcPolicy -Mode Audit -GroupsXmlPath $groupsPath -SkipGpUpdate -Confirm:$false } |
                     Should -Throw -ExpectedMessage '*file not found*'
 
                 Should -Invoke Test-DcXmlWithMpCmdRun -Times 2 -Exactly

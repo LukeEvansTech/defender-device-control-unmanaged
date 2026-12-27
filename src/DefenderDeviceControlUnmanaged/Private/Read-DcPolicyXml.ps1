@@ -1,6 +1,6 @@
 function Read-DcPolicyXml {
     [CmdletBinding()]
-    [OutputType([pscustomobject[]], [System.Xml.XmlDocument])]
+    [OutputType([pscustomobject[]], [System.Xml.XmlDocument], [System.Object[]])]
     param(
         [Parameter(Mandatory)]
         [string] $Path,

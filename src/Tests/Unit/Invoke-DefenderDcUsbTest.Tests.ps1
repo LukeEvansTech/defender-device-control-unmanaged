@@ -170,13 +170,14 @@ Describe 'Invoke-DefenderDcUsbTest signature' {
             ) {
                 InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Keep = $Keep } {
                     param($Keep)
+                    $keepApplied = $Keep
                     $script:FakeRegistry[$script:DcRoot] = @{ DefaultEnforcement = @{ Kind = 'DWord'; Data = 2 } }
                     Mock Set-DefenderDcPolicy {
                         $ApplyStarted.Value = $true
                         $script:FakeRegistry.Clear()
                         throw 'apply failed'
                     }
-                    { Invoke-DefenderDcUsbTest -Drive E -KeepDcApplied:$Keep -Confirm:$false } |
+                    { Invoke-DefenderDcUsbTest -Drive E -KeepDcApplied:$keepApplied -Confirm:$false } |
                         Should -Throw -ExpectedMessage '*apply failed*'
                     $script:Restored[0].Value | Should -Be 2
                     Should -Invoke gpupdate.exe -Times 1 -Exactly

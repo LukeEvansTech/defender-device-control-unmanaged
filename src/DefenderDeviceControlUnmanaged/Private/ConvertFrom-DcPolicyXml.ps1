@@ -1,6 +1,6 @@
 function ConvertFrom-DcPolicyXml {
     [CmdletBinding()]
-    [OutputType([System.Xml.XmlDocument])]
+    [OutputType([System.Xml.XmlDocument], [System.Object[]])]
     param(
         [Parameter(Mandatory)]
         [string] $Text
