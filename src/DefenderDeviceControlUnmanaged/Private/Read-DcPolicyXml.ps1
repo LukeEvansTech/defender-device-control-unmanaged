@@ -10,7 +10,7 @@ function Read-DcPolicyXml {
         throw "Read-DcPolicyXml: file not found: $Path"
     }
 
-    [xml]$doc = Get-Content -LiteralPath $Path -Raw
+    $doc = ConvertFrom-DcPolicyXml -Text (Get-Content -LiteralPath $Path -Raw -ErrorAction Stop) -ErrorAction Stop
 
     $rootName = $doc.DocumentElement.LocalName
 

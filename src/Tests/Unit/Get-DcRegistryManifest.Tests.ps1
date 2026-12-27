@@ -1,7 +1,9 @@
 BeforeAll {
     $script:ModuleRoot = Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged'
+    $script:GroupsFile = [System.IO.Path]::GetFullPath((Join-Path $ModuleRoot 'policy\PolicyGroups.xml'))
     # Constants live in Imports.ps1, dot-source that first
     . (Join-Path $ModuleRoot 'Imports.ps1')
+    . (Join-Path $ModuleRoot 'Private\ConvertFrom-DcPolicyXml.ps1')
     . (Join-Path $ModuleRoot 'Private\Get-DcRegistryManifest.ps1')
 }
 
@@ -17,12 +19,12 @@ Describe 'Get-DcRegistryManifest (GPO file-path schema)' {
     }
 
     It 'produces exactly 5 writes' {
-        $m = Get-DcRegistryManifest -GroupsXmlPath 'C:\tmp\g.xml' -RulesXmlPath 'C:\tmp\r.xml'
+        $m = Get-DcRegistryManifest -GroupsXmlPath $GroupsFile -RulesXmlPath 'C:\tmp\r.xml'
         @($m).Count | Should -Be 5
     }
 
     It 'writes Features\DeviceControlEnabled (DWORD=1) as the LAST write' {
-        $m = Get-DcRegistryManifest -GroupsXmlPath 'C:\tmp\g.xml' -RulesXmlPath 'C:\tmp\r.xml'
+        $m = Get-DcRegistryManifest -GroupsXmlPath $GroupsFile -RulesXmlPath 'C:\tmp\r.xml'
         $m[-1].Path  | Should -BeLike '*\Features'
         $m[-1].Name  | Should -Be 'DeviceControlEnabled'
         $m[-1].Type  | Should -Be 'DWord'
@@ -30,15 +32,15 @@ Describe 'Get-DcRegistryManifest (GPO file-path schema)' {
     }
 
     It 'writes the groups XML path as REG_SZ named PolicyGroups under "Policy Groups" sub-key' {
-        $m = Get-DcRegistryManifest -GroupsXmlPath 'C:\tmp\g.xml' -RulesXmlPath 'C:\tmp\r.xml'
+        $m = Get-DcRegistryManifest -GroupsXmlPath $GroupsFile -RulesXmlPath 'C:\tmp\r.xml'
         $gw = $m | Where-Object Name -EQ 'PolicyGroups'
         $gw.Path  | Should -Be 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Device Control\Policy Groups'
         $gw.Type  | Should -Be 'String'
-        $gw.Value | Should -Be 'C:\tmp\g.xml'
+        $gw.Value | Should -Be $GroupsFile
     }
 
     It 'writes the rules XML path as REG_SZ named PolicyRules under "Policy Rules" sub-key' {
-        $m = Get-DcRegistryManifest -GroupsXmlPath 'C:\tmp\g.xml' -RulesXmlPath 'C:\tmp\r.xml'
+        $m = Get-DcRegistryManifest -GroupsXmlPath $GroupsFile -RulesXmlPath 'C:\tmp\r.xml'
         $rw = $m | Where-Object Name -EQ 'PolicyRules'
         $rw.Path  | Should -Be 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Device Control\Policy Rules'
         $rw.Type  | Should -Be 'String'
@@ -46,7 +48,7 @@ Describe 'Get-DcRegistryManifest (GPO file-path schema)' {
     }
 
     It 'sets DefaultEnforcement to 1 (Allow) so non-rule devices stay usable' {
-        $m = Get-DcRegistryManifest -GroupsXmlPath 'C:\tmp\g.xml' -RulesXmlPath 'C:\tmp\r.xml'
+        $m = Get-DcRegistryManifest -GroupsXmlPath $GroupsFile -RulesXmlPath 'C:\tmp\r.xml'
         $df = $m | Where-Object Name -EQ 'DefaultEnforcement'
         $df.Path  | Should -Be 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Device Control'
         $df.Type  | Should -Be 'DWord'
@@ -54,7 +56,7 @@ Describe 'Get-DcRegistryManifest (GPO file-path schema)' {
     }
 
     It 'sets SecuredDevicesConfiguration to the three secured classes (no PrinterDevices)' {
-        $m = Get-DcRegistryManifest -GroupsXmlPath 'C:\tmp\g.xml' -RulesXmlPath 'C:\tmp\r.xml'
+        $m = Get-DcRegistryManifest -GroupsXmlPath $GroupsFile -RulesXmlPath 'C:\tmp\r.xml'
         $s = $m | Where-Object Name -EQ 'SecuredDevicesConfiguration'
         $s.Path  | Should -Be 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Device Control'
         $s.Type  | Should -Be 'String'
@@ -142,20 +144,23 @@ Describe 'Get-DcRegistryManifest SecuredDevicesConfiguration follows the Groups 
             Should -Throw -ExpectedMessage '*unknown PrimaryId*'
     }
 
-    It 'keeps the three default classes when the Groups file is missing' {
-        Get-SecuredClassValue -Path (Join-Path $TestDrive 'missing.xml') | Should -BeExactly $DefaultClasses
+    It 'stops when the Groups file is missing' {
+        { Get-SecuredClassValue -Path (Join-Path $TestDrive 'missing.xml') } |
+            Should -Throw -ExpectedMessage '*could not read device classes*'
     }
 
-    It 'keeps the three default classes and warns when the Groups file is not valid XML' {
+    It 'stops when the Groups file cannot provide any groups' -ForEach @(
+        @{ Text = '<Groups><Group>' }
+        @{ Text = '<PolicyRules/>' }
+        @{ Text = '<Groups/>' }
+    ) {
         $path = Join-Path $TestDrive 'broken.xml'
-        [System.IO.File]::WriteAllText($path, '<Groups><Group>')
-        Get-SecuredClassValue -Path $path | Should -BeExactly $DefaultClasses
-        $null = Get-DcRegistryManifest -GroupsXmlPath $path -RulesXmlPath 'C:\tmp\r.xml' -WarningVariable warnings -WarningAction SilentlyContinue
-        @($warnings).Count | Should -Be 1
+        [System.IO.File]::WriteAllText($path, $Text)
+        { Get-SecuredClassValue -Path $path } | Should -Throw -ExpectedMessage '*could not read device classes*'
     }
 
     It 'does not process a document type definition in the Groups file' {
         $path = Save-GroupsXml -Prolog '<!DOCTYPE Groups [<!ENTITY c "PrinterDevices">]>' -Descriptor '<PrimaryId>&c;</PrimaryId>'
-        Get-SecuredClassValue -Path $path | Should -BeExactly $DefaultClasses
+        { Get-SecuredClassValue -Path $path } | Should -Throw -ExpectedMessage '*could not read device classes*'
     }
 }

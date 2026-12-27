@@ -76,7 +76,7 @@ function Test-DefenderDcPolicyXml {
 
     # Layer 1: structural parse
     try {
-        [xml]$doc = $content
+        $doc = ConvertFrom-DcPolicyXml -Text $content -ErrorAction Stop
     } catch {
         Write-Error "Test-DefenderDcPolicyXml: XML failed to parse: $($_.Exception.Message)"
         return $false

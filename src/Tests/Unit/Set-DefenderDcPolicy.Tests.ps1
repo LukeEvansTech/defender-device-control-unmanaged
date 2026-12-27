@@ -160,6 +160,26 @@ Describe 'Set-DefenderDcPolicy' {
             }
         }
 
+        It 'leaves the old policy intact if the Groups read fails after validation' {
+            InModuleScope DefenderDeviceControlUnmanaged {
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { 'test.log' }
+                Mock Stop-Transcript { }
+                Mock Test-DefenderDcPolicyXml { $true }
+                Mock Get-Content { throw 'read failed' } -ParameterFilter { $LiteralPath -like '*PolicyGroups.xml' }
+                Mock Remove-DcPolicy { }
+                Mock Invoke-DcRegistryWrites { }
+                Mock Update-MpSignature { }
+
+                { Set-DefenderDcPolicy -Mode Audit -SkipGpUpdate -Confirm:$false } |
+                    Should -Throw -ExpectedMessage '*could not read device classes*'
+                Should -Invoke Test-DefenderDcPolicyXml -Times 2 -Exactly
+                Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+            }
+        }
+
         It 'throws when Test-DefenderDcPolicyXml returns false' {
             InModuleScope DefenderDeviceControlUnmanaged {
                 Mock Test-DcIsElevated { $true }
