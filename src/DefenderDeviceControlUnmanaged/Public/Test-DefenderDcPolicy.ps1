@@ -14,6 +14,10 @@ function Test-DefenderDcPolicy {
     account and the path. An administrator who runs the cmdlet counts too, so
     a module installed with -Scope CurrentUser passes for that user.
 
+    The check also examines parent directories up to the root. Use direct
+    paths for the policy files. A reparse point anywhere on a registered
+    path, including a junction or symbolic link, makes the check fail.
+
 .PARAMETER ExpectMode
     Audit, Enforce, or Off. The state we expect to find. Default Audit.
 
