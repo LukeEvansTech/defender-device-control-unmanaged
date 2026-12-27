@@ -239,7 +239,7 @@ function Invoke-DefenderDcOnboarding {
             }
             Write-DcCheckResult 'OrgId is populated' { -not [string]::IsNullOrEmpty($orgId) } 'OrgId must be a non-empty string' $failureRef
             if ($ExpectedOrgId) {
-                Write-DcCheckResult 'OrgId is the expected one' { $orgId -eq $ExpectedOrgId } "expected '$ExpectedOrgId', got '$orgId'" $failureRef
+                Write-DcCheckResult 'OrgId is the expected one' { $orgId -eq $ExpectedOrgId } 'The reported organization differs from the expected one' $failureRef
             }
 
             Write-Host ""
@@ -247,7 +247,6 @@ function Invoke-DefenderDcOnboarding {
             Write-Host "  Sense.Status     : $(if ($senseAfter) { $senseAfter.Status } else { '(missing)' })" -ForegroundColor DarkGray
             Write-Host "  Sense.StartType  : $(if ($senseAfter) { $senseAfter.StartType } else { '(missing)' })" -ForegroundColor DarkGray
             Write-Host "  OnboardingState  : $obsAfter" -ForegroundColor DarkGray
-            Write-Host "  OrgId            : $orgId" -ForegroundColor DarkGray
 
             Write-Host ""
             Write-Host "================================================================" -ForegroundColor Cyan

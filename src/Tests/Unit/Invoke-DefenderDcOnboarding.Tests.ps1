@@ -352,6 +352,22 @@ Describe 'Invoke-DefenderDcOnboarding package handling' {
         }
     }
 
+    It 'keeps organization values out of the diagnostics for <expected>' -ForEach @(
+        @{ Expected = 'org-one' }
+        @{ Expected = 'org-two' }
+    ) {
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Expected = $Expected } {
+            param($Expected)
+            $output = @(Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedOrgId $Expected -Confirm:$false 6>&1)
+            $records = @($output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })
+            $check = $records | Where-Object { $_.Tags -contains 'DcCheck' -and $_.MessageData.Name -eq 'OrgId is the expected one' }
+            $check.MessageData.ExpectedMsg | Should -Not -BeNullOrEmpty
+            $check.MessageData.ExpectedMsg | Should -Not -Match 'org-one|org-two'
+            ($records | ForEach-Object { $_.MessageData.ToString() }) -join ' ' | Should -Not -Match 'org-one|org-two'
+            $output[-1].OrgId | Should -Be 'org-one'
+        }
+    }
+
     It 'reports an OrgId that is not the expected one as one more failed check' {
         InModuleScope DefenderDeviceControlUnmanaged {
             $match = Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedOrgId 'org-one' -Confirm:$false
