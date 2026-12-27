@@ -157,7 +157,7 @@ function Invoke-DefenderDcOnboarding {
             $packagePath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($OnboardingScript)
         } else {
             $downloads = Join-Path $env:USERPROFILE 'Downloads'
-            $zips = @(Get-ChildItem -LiteralPath $downloads -Filter '*WindowsDefenderATPOnboarding*.zip' -ErrorAction SilentlyContinue)
+            $zips = @(Get-ChildItem -LiteralPath $downloads -Filter '*WindowsDefenderATPOnboarding*.zip' -File -Force -ErrorAction Stop)
             if ($zips.Count -eq 0) {
                 throw "No onboarding ZIP found in $downloads matching *WindowsDefenderATPOnboarding*.zip. Download from security.microsoft.com (Settings -> Endpoints -> Onboarding -> Local Script) or pass -OnboardingScript explicitly."
             }
@@ -198,7 +198,7 @@ function Invoke-DefenderDcOnboarding {
             if ($extension -eq '.zip') {
                 $extractDir = Join-Path $workDir 'extracted'
                 Expand-Archive -LiteralPath $package -DestinationPath $extractDir -Confirm:$false -ErrorAction Stop
-                $scripts = @(Get-ChildItem -LiteralPath $extractDir -Filter 'WindowsDefenderATP*OnboardingScript.cmd' -Recurse -ErrorAction Stop)
+                $scripts = @(Get-ChildItem -LiteralPath $extractDir -Filter 'WindowsDefenderATP*OnboardingScript.cmd' -File -Force -Recurse -ErrorAction Stop)
                 if ($scripts.Count -ne 1) {
                     throw "Expected exactly one WindowsDefenderATP*OnboardingScript.cmd in $packagePath, found $($scripts.Count). Nothing was run."
                 }
