@@ -11,6 +11,11 @@ verification in a single command.
 
 ---
 
+**Version requirement** — These examples require the onboarding features
+introduced after the v1.0.1 release. After importing the module, run
+`Get-Command Invoke-DefenderDcOnboarding -Syntax` in the same session.
+Continue only if the output includes both `-ExpectedSha256` and `-ExpectedOrgId`.
+
 ## Prerequisites
 
 - An MDE tenant with an active license: Defender for Business, Plan 1, or Plan 2.
@@ -62,10 +67,10 @@ Import-Module DefenderDeviceControlUnmanaged
 
 ## Step 3: Run the cmdlet
 
-Auto-detect the onboarding ZIP from Downloads:
+To review the ZIP found in Downloads, request confirmation explicitly.
 
 ```powershell
-Invoke-DefenderDcOnboarding
+Invoke-DefenderDcOnboarding -Confirm
 ```
 
 The cmdlet shows the full path and the SHA-256 of the package and asks for confirmation
@@ -74,13 +79,13 @@ before it runs anything.
 Or pass the path explicitly if you saved the ZIP to another location:
 
 ```powershell
-Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPOnboardingPackage.zip'
+Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPOnboardingPackage.zip' -Confirm
 ```
 
 You can also pass the extracted `.cmd` file directly:
 
 ```powershell
-Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPLocalOnboardingScript.cmd'
+Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPLocalOnboardingScript.cmd' -Confirm
 ```
 
 Keep the package in a folder that only administrators can write, such as a new folder

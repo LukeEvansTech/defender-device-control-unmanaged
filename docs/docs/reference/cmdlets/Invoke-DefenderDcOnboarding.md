@@ -5,6 +5,11 @@
 Onboard this Windows host to Microsoft Defender for Endpoint using the
 per-tenant local-script deployment method.
 
+**Version requirement** — These examples require the onboarding features
+introduced after the v1.0.1 release. After importing the module, run
+`Get-Command Invoke-DefenderDcOnboarding -Syntax` in the same session.
+Continue only if the output includes both `-ExpectedSha256` and `-ExpectedOrgId`.
+
 ## SYNTAX
 
 ```text
@@ -39,7 +44,7 @@ Captures a transcript under
 ### EXAMPLE 1
 
 ```powershell
-Invoke-DefenderDcOnboarding
+Invoke-DefenderDcOnboarding -Confirm
 ```
 
 Auto-detect the onboarding ZIP in Downloads and run it after confirmation.
@@ -47,7 +52,7 @@ Auto-detect the onboarding ZIP in Downloads and run it after confirmation.
 ### EXAMPLE 2
 
 ```powershell
-Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPOnboardingPackage.zip'
+Invoke-DefenderDcOnboarding -OnboardingScript 'C:\Program Files\MdeOnboarding\WindowsDefenderATPOnboardingPackage.zip' -Confirm
 ```
 
 Explicitly pass the ZIP path. Keep the package in a folder that only
@@ -163,7 +168,7 @@ Accept wildcard characters: False
 ### -Confirm
 
 Prompts you for confirmation before running the onboarding script.
-On by default; `-Confirm:$false` turns the prompt off.
+The default confirmation settings prompt before execution. Use `-Confirm:$false` to skip the prompt.
 
 ```yaml
 Type: SwitchParameter

@@ -131,7 +131,7 @@ Look for any filename containing `WindowsDefenderATPOnboarding`.
   the original name or pass:
 
 ```powershell
-Invoke-DefenderDcOnboarding -OnboardingScript "C:\Path\To\YourFile.zip"
+Invoke-DefenderDcOnboarding -OnboardingScript "C:\Path\To\YourFile.zip" -Confirm
 ```
 
 - **ZIP is in a different folder.** Move it to `Downloads\` or use
