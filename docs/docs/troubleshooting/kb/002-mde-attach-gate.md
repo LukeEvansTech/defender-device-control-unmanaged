@@ -53,18 +53,21 @@ Onboard the endpoint to MDE to activate enforcement.
    `https://security.microsoft.com` -> Settings -> Endpoints ->
    Onboarding. The ZIP is tenant-specific and time-limited
    (approximately 30 days).
+
 2. Drop the ZIP into `$env:USERPROFILE\Downloads\` on the target box
    (or pass `-OnboardingScript <path>` to override auto-detection).
+
 3. Run elevated:
 
-```powershell
-Invoke-DefenderDcOnboarding -Confirm
-```
+   ```powershell
+   Invoke-DefenderDcOnboarding -Confirm
+   ```
 
 4. Wait for the post-flight to confirm `Sense` is Running+Automatic
    and `OnboardingState=1`. The cmdlet auto-detects any
    `*WindowsDefenderATPOnboarding*.zip` in Downloads and handles
    variant filename prefixes that Microsoft generates per tenant.
+
 5. Re-run `Test-DefenderDcPolicy` to confirm the engine has now
    flipped to your previously-applied DC mode.
 

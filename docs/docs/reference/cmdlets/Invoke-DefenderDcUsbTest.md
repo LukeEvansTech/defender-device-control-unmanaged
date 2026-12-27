@@ -1,16 +1,18 @@
 # Invoke-DefenderDcUsbTest
 
 ## SYNOPSIS
+
 End-to-end USB stick test driver for the Defender Device Control policy.
 
 ## SYNTAX
 
-```
+```text
 Invoke-DefenderDcUsbTest [-Drive] <String> [[-StartMode] <String>] [-KeepDcApplied]
  [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
+
 Operator-facing test that brackets a manual USB stick write attempt with
 DC policy apply and rollback.
 Captures a transcript and reads back the
@@ -19,34 +21,30 @@ informational on modern MDE builds where events route to Defender XDR
 Advanced Hunting only).
 
 Phases:
-  1.
-Pre-flight: Defender and Sense state.
-  2.
-Capture pre-state of DC policy.
-  3.
-Apply DC at -StartMode.
-  4.
-Verify static state.
-  5.
-Operator interactive: replug stick, attempt write, observe result.
-  6.
-Read event-log signal (best-effort; zero events is not a failure).
-  7.
-Restore saved registry values as described under `-KeepDcApplied`.
+
+1. Pre-flight: Defender and Sense state.
+2. Capture pre-state of DC policy.
+3. Apply DC at -StartMode.
+4. Verify static state.
+5. Operator interactive: replug stick, attempt write, observe result.
+6. Read event-log signal (best-effort; zero events is not a failure).
+7. Restore saved registry values as described under `-KeepDcApplied`.
 
 Requires administrator elevation.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
-```
+
+```powershell
 Invoke-DefenderDcUsbTest -Drive E:
 ```
 
 Run an Audit-mode USB test against E: drive.
 
 ### EXAMPLE 2
-```
+
+```powershell
 Invoke-DefenderDcUsbTest -Drive E: -StartMode Enforce -KeepDcApplied
 ```
 
@@ -55,6 +53,7 @@ Run an Enforce-mode test and leave Enforce active afterwards.
 ## PARAMETERS
 
 ### -Drive
+
 Drive letter of the USB stick to test, e.g.
 'E' or 'E:'.
 A trailing
@@ -73,6 +72,7 @@ Accept wildcard characters: False
 ```
 
 ### -StartMode
+
 DC mode to apply during the test.
 Default 'Audit' (safer first proof).
 'Enforce' blocks writes and fires deny events.
@@ -90,6 +90,7 @@ Accept wildcard characters: False
 ```
 
 ### -KeepDcApplied
+
 Restoring saved values requires a release later than 1.0.1.
 By default, cleanup restores the saved registry values, including custom
 XML paths, even when the starting mode matches `-StartMode`.
@@ -110,6 +111,7 @@ Accept wildcard characters: False
 ```
 
 ### -ProgressAction
+
 {{ Fill ProgressAction Description }}
 
 ```yaml
@@ -125,6 +127,7 @@ Accept wildcard characters: False
 ```
 
 ### CommonParameters
+
 This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
@@ -132,9 +135,9 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## OUTPUTS
 
 ### System.Management.Automation.PSObject
+
 ## NOTES
 
 ## RELATED LINKS
 
 [https://lukeevanstech.github.io/defender-device-control-unmanaged/howto/run-end-to-end-test/](https://lukeevanstech.github.io/defender-device-control-unmanaged/howto/run-end-to-end-test/)
-
