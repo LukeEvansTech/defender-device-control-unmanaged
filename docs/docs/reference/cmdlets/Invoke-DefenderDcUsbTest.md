@@ -32,7 +32,7 @@ Operator interactive: replug stick, attempt write, observe result.
   6.
 Read event-log signal (best-effort; zero events is not a failure).
   7.
-Restore DC to pre-test state (unless -KeepDcApplied).
+Restore saved registry values as described under `-KeepDcApplied`.
 
 Requires administrator elevation.
 
@@ -90,11 +90,12 @@ Accept wildcard characters: False
 ```
 
 ### -KeepDcApplied
-Switch.
-If set, skip the final rollback and leave DC at -StartMode after
-the test completes.
-Default: rollback to whatever DC mode was active
-before the test began.
+Restoring saved values requires a release later than 1.0.1.
+By default, cleanup restores the saved registry values, including custom
+XML paths, even when the starting mode matches `-StartMode`.
+With `-KeepDcApplied`, the starter policy stays in place once the setter
+completes. If the setter stops partway through a change, cleanup attempts
+to restore the saved values with either setting.
 
 ```yaml
 Type: SwitchParameter

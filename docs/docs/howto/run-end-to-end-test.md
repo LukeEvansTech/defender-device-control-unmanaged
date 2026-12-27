@@ -1,9 +1,11 @@
 # Run end-to-end USB test
 
-`Invoke-DefenderDcUsbTest` automates the bracket work around a manual USB write attempt:
-it applies the policy at your chosen mode, pauses for you to do the physical test, reads
-back any local event-log evidence, then restores the pre-test state. This is the fastest
-way to confirm the engine is actually enforcing (or auditing) on a live device.
+`Invoke-DefenderDcUsbTest` applies the starter policy, pauses for a manual USB
+write test and checks the local event log.
+
+**Version requirement** — Restoring saved registry values and custom XML
+paths requires a release later than 1.0.1. Check the loaded module with
+`(Get-Module DefenderDeviceControlUnmanaged).Version` after importing it.
 
 ---
 
@@ -34,13 +36,14 @@ non-running Sense service means MDE is not attached and the engine will not act 
 policy.
 
 **\[2/7\] Capture pre-state**
-Reads the current Device Control mode with `Get-DefenderDcPolicy` and records it.
-This is the mode the cmdlet will restore at the end (unless `-KeepDcApplied` is set).
+Reads the current mode and saves the Device Control registry values, including
+custom XML paths. The test stops before applying a policy if Device Control is
+enabled but the mode reads as `Off`, or if the policy tree contains keys or
+values that the test cannot restore.
 
 **\[3/7\] Apply DC at StartMode**
-Calls `Set-DefenderDcPolicy -Mode <StartMode>` with the shipped starter XMLs. If you
-want to test custom XML, apply it yourself before calling this cmdlet and use
-`-KeepDcApplied` to prevent rollback.
+Applies the shipped starter XML files. To test custom XML, use
+`Test-DefenderDcPolicy` and its manual checks with your custom policy in place.
 
 **\[4/7\] Verify static state**
 Calls `Test-DefenderDcPolicy -ExpectMode <StartMode>` and records the result. A FAIL
@@ -50,7 +53,7 @@ be unreliable.
 **\[5/7\] Operator interactive test**
 The script pauses and prints instructions:
 
-```
+```text
   Action required:
     1. Unplug the USB stick from E: (if currently mounted).
     2. Plug it back in. Wait for the drive letter to appear.
@@ -69,8 +72,11 @@ After you press Enter, the cmdlet reads the last 100 events from the
 count and timestamps. A count of zero is informational, not a failure.
 
 **\[7/7\] Restore**
-Restores the pre-test DC mode unless `-KeepDcApplied` is set or the pre-test mode
-already matches the StartMode. Restoration calls `Set-DefenderDcPolicy -Mode <preMode>`.
+By default, cleanup restores the saved registry values, including custom XML
+paths, even when the starting mode matches `-StartMode`. Cleanup also runs if
+verification or the manual test stops with an error. After restoring the
+values, the cmdlet requests a Group Policy refresh and a Defender signature
+update. Check `Failures` for refresh errors.
 
 ---
 
@@ -96,8 +102,9 @@ Filter by `DeviceName` and the time window of your test.
 
 ## Leaving the test mode in place
 
-By default the cmdlet rolls back to whatever DC mode was active before the test. To
-leave the test mode running after the script finishes, add `-KeepDcApplied`:
+Use `-KeepDcApplied` to keep the starter policy once the setter completes,
+even if verification later stops. If the setter stops partway through a
+change, cleanup attempts to restore the saved values with either setting.
 
 ```powershell
 Invoke-DefenderDcUsbTest -Drive E: -StartMode Enforce -KeepDcApplied
@@ -109,13 +116,13 @@ Invoke-DefenderDcUsbTest -Drive E: -StartMode Enforce -KeepDcApplied
 
 The cmdlet returns a `pscustomobject` with:
 
-| Property | Description |
-|---|---|
-| `Failures` | Count of PASS/FAIL assertions that failed |
-| `TranscriptPath` | Path to the full session transcript |
-| `StartMode` | The mode applied during the test |
+| Property         | Description                                   |
+| ---------------- | --------------------------------------------- |
+| `Failures`       | Failed checks, including refresh errors       |
+| `TranscriptPath` | Path to the full session transcript           |
+| `StartMode`      | The mode applied during the test              |
 | `EventsCaptured` | Number of 1109/1110/1111 events found locally |
-| `PreTestMode` | The DC mode before the test started |
+| `PreTestMode`    | The DC mode before the test started           |
 
 ---
 
