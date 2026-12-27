@@ -215,13 +215,10 @@ for the full fix list and validation command.
 
 ### Q: A USB stick reports as Fixed not Removable -- does the policy cover it?
 
-A: No. The policy targets the Removable Disks class GUID
-(`{53f5630d-...}`). USB enclosures that report `BusType=USB` but
-`Removable=False` (some external HDDs) are not caught. Spot-check
-with `Get-Volume` after first plug-in: the `DriveType` column says
-`Removable` or `Fixed`. This module has no rule for disks that report
-as Fixed today, and Microsoft's reference lists no descriptor for
-them. See
+The starter group uses `PrimaryId` set to `RemovableMediaDevices`.
+It has no specific rule for disks that report as `Fixed`. Use
+`Get-Volume -DriveLetter E` with the correct drive letter and check
+`DriveType`. Verify enforcement on the device itself. See
 [Disks that report as Fixed](howto/extend-device-categories.md#disks-that-report-as-fixed).
 
 <a id="q-tamper-protection"></a>

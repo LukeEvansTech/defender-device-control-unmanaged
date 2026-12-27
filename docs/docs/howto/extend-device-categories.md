@@ -171,10 +171,12 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 All static checks should report PASS. The engine's `DeviceControlState` must not be
 `Disabled` and `DeviceControlPoliciesLastUpdated` must be a date after the epoch sentinel.
 
-From the first version after 1.0.1, two of the checks pass only when administrators and
-SYSTEM are the only accounts that can change the registered XML files and their folder. If
-one of them reports FAIL, a warning names the account and the path. Copy the files to a
-folder as in Step 1, check their content, and run Step 5 again with the new paths.
+From the first version after 1.0.1, the two XML path checks flag owners
+and write, delete or control grants outside the trusted accounts.
+For each flagged account, a warning identifies the account and path.
+Review effective permissions separately because the checks ignore deny
+entries. If needed, copy the files to a folder as in Step 1, check their
+content and repeat Step 5 with the new paths.
 
 ---
 

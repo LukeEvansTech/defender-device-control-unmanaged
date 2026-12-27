@@ -157,7 +157,7 @@ function Invoke-DefenderDcOnboarding {
             $packagePath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($OnboardingScript)
         } else {
             $downloads = Join-Path $env:USERPROFILE 'Downloads'
-            $zips = @(Get-ChildItem -LiteralPath $downloads -Filter '*WindowsDefenderATPOnboarding*.zip' -ErrorAction SilentlyContinue)
+            $zips = @(Get-ChildItem -LiteralPath $downloads -Filter '*WindowsDefenderATPOnboarding*.zip' -File -Force -ErrorAction Stop)
             if ($zips.Count -eq 0) {
                 throw "No onboarding ZIP found in $downloads matching *WindowsDefenderATPOnboarding*.zip. Download from security.microsoft.com (Settings -> Endpoints -> Onboarding -> Local Script) or pass -OnboardingScript explicitly."
             }
@@ -198,7 +198,7 @@ function Invoke-DefenderDcOnboarding {
             if ($extension -eq '.zip') {
                 $extractDir = Join-Path $workDir 'extracted'
                 Expand-Archive -LiteralPath $package -DestinationPath $extractDir -Confirm:$false -ErrorAction Stop
-                $scripts = @(Get-ChildItem -LiteralPath $extractDir -Filter 'WindowsDefenderATP*OnboardingScript.cmd' -Recurse -ErrorAction Stop)
+                $scripts = @(Get-ChildItem -LiteralPath $extractDir -Filter 'WindowsDefenderATP*OnboardingScript.cmd' -File -Force -Recurse -ErrorAction Stop)
                 if ($scripts.Count -ne 1) {
                     throw "Expected exactly one WindowsDefenderATP*OnboardingScript.cmd in $packagePath, found $($scripts.Count). Nothing was run."
                 }
@@ -239,7 +239,7 @@ function Invoke-DefenderDcOnboarding {
             }
             Write-DcCheckResult 'OrgId is populated' { -not [string]::IsNullOrEmpty($orgId) } 'OrgId must be a non-empty string' $failureRef
             if ($ExpectedOrgId) {
-                Write-DcCheckResult 'OrgId is the expected one' { $orgId -eq $ExpectedOrgId } "expected '$ExpectedOrgId', got '$orgId'" $failureRef
+                Write-DcCheckResult 'OrgId is the expected one' { $orgId -eq $ExpectedOrgId } 'The reported organization differs from the expected one' $failureRef
             }
 
             Write-Host ""
@@ -247,7 +247,6 @@ function Invoke-DefenderDcOnboarding {
             Write-Host "  Sense.Status     : $(if ($senseAfter) { $senseAfter.Status } else { '(missing)' })" -ForegroundColor DarkGray
             Write-Host "  Sense.StartType  : $(if ($senseAfter) { $senseAfter.StartType } else { '(missing)' })" -ForegroundColor DarkGray
             Write-Host "  OnboardingState  : $obsAfter" -ForegroundColor DarkGray
-            Write-Host "  OrgId            : $orgId" -ForegroundColor DarkGray
 
             Write-Host ""
             Write-Host "================================================================" -ForegroundColor Cyan

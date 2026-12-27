@@ -17,12 +17,12 @@ returns boolean (true if all checks passed).
 Prints a dynamic-test
 recipe the operator can drive with a real USB stick.
 
-For Audit and Enforce, one check per registered XML file reads the
-permissions of the file and its folder.
-It passes when only administrators and SYSTEM can change them.
-Otherwise a warning names the account and the path.
-An administrator who runs the cmdlet counts too, so a module installed with
-`-Scope CurrentUser` passes for that user.
+For Audit and Enforce, each registered XML path has a permissions check.
+The check trusts Administrators, SYSTEM, the Windows Modules Installer
+and the current user if that user belongs to Administrators. A warning
+about ownership or write, delete or control rights granted to other accounts
+identifies the account and path. The check ignores deny entries, so
+review effective permissions separately.
 
 The check also examines parent directories up to the root. Use direct
 paths for the policy files. A reparse point anywhere on a registered

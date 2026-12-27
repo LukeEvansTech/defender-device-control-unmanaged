@@ -172,6 +172,55 @@ Describe 'Invoke-DefenderDcOnboarding pre-flight' {
     }
 }
 
+Describe 'Onboarding package enumeration' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeEach {
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Root = $TestDrive } {
+            param($Root)
+            $script:PackageRoot = $Root
+            Mock Test-DcIsElevated { $true }
+            Mock Start-DcTranscript { 'test.log' }
+            Mock Stop-Transcript { }
+            Mock Get-DcComputerStatus {
+                [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0'; AMProductVersion = '0'; IsTamperProtected = $false }
+            }
+            Mock Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+            Mock Test-Path { $true }
+            Mock Get-ItemProperty { [pscustomobject]@{ OnboardingState = 0 } }
+            Mock New-DcProtectedDirectory { $script:PackageRoot }
+            Mock Copy-Item { }
+            Mock Get-FileHash { [pscustomobject]@{ Hash = 'A1' * 32 } }
+            Mock Expand-Archive { }
+            Mock cmd.exe { throw 'unexpected execution' }
+            Mock Remove-Item { }
+        }
+    }
+
+    It 'counts a hidden second ZIP in Downloads' {
+        $downloads = [IO.Directory]::CreateDirectory((Join-Path $TestDrive 'Downloads')).FullName
+        $first = Join-Path $downloads 'WindowsDefenderATPOnboardingPackage.zip'
+        $second = Join-Path $downloads 'WindowsDefenderATPOnboardingCopy.zip'
+        [IO.File]::WriteAllText($first, '')
+        [IO.File]::WriteAllText($second, '')
+        [IO.File]::SetAttributes($second, 'Hidden')
+        $profilePath = $env:USERPROFILE
+        try {
+            $env:USERPROFILE = $TestDrive
+            { Invoke-DefenderDcOnboarding -Confirm:$false } | Should -Throw -ExpectedMessage '*Found 2 onboarding ZIPs*'
+            Should -Invoke New-DcProtectedDirectory -ModuleName DefenderDeviceControlUnmanaged -Times 0 -Exactly
+        } finally {
+            $env:USERPROFILE = $profilePath
+        }
+    }
+
+    It 'ignores a directory with a script name' {
+        $folder = Join-Path $TestDrive 'extracted\WindowsDefenderATPLocalOnboardingScript.cmd'
+        $null = [IO.Directory]::CreateDirectory($folder)
+        $zip = Join-Path $TestDrive 'test.zip'
+        { Invoke-DefenderDcOnboarding -OnboardingScript $zip -Confirm:$false } | Should -Throw -ExpectedMessage '*found 0*'
+        Should -Invoke cmd.exe -ModuleName DefenderDeviceControlUnmanaged -Times 0 -Exactly
+    }
+}
+
 Describe 'Invoke-DefenderDcOnboarding package handling' {
     BeforeEach {
         InModuleScope DefenderDeviceControlUnmanaged {
@@ -254,6 +303,18 @@ Describe 'Invoke-DefenderDcOnboarding package handling' {
         }
     }
 
+    It 'stops on a Downloads enumeration error' {
+        InModuleScope DefenderDeviceControlUnmanaged {
+            Mock Get-ChildItem {
+                Write-Error 'listing failed'
+            } -ParameterFilter { $Filter -like '*.zip' }
+
+            { Invoke-DefenderDcOnboarding -Confirm:$false } | Should -Throw -ExpectedMessage '*listing failed*'
+            Should -Invoke New-DcProtectedDirectory -Times 0 -Exactly
+            Should -Invoke cmd.exe -Times 0 -Exactly
+        }
+    }
+
     It 'stops when more than one ZIP in Downloads matches' {
         InModuleScope DefenderDeviceControlUnmanaged {
             Mock Get-ChildItem {
@@ -288,6 +349,22 @@ Describe 'Invoke-DefenderDcOnboarding package handling' {
 
             Should -Invoke cmd.exe     -Times 0 -Exactly
             Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*onboarding-work' }
+        }
+    }
+
+    It 'keeps organization values out of the diagnostics for <expected>' -ForEach @(
+        @{ Expected = 'org-one' }
+        @{ Expected = 'org-two' }
+    ) {
+        InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Expected = $Expected } {
+            param($Expected)
+            $output = @(Invoke-DefenderDcOnboarding -OnboardingScript '/tmp/onboarding.zip' -ExpectedOrgId $Expected -Confirm:$false 6>&1)
+            $records = @($output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })
+            $check = $records | Where-Object { $_.Tags -contains 'DcCheck' -and $_.MessageData.Name -eq 'OrgId is the expected one' }
+            $check.MessageData.ExpectedMsg | Should -Not -BeNullOrEmpty
+            $check.MessageData.ExpectedMsg | Should -Not -Match 'org-one|org-two'
+            ($records | ForEach-Object { $_.MessageData.ToString() }) -join ' ' | Should -Not -Match 'org-one|org-two'
+            $output[-1].OrgId | Should -Be 'org-one'
         }
     }
 
