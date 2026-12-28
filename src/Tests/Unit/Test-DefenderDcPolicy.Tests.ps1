@@ -119,6 +119,13 @@ Describe 'Test-DefenderDcPolicy compares with the registered policy' {
         }
     }
 
+    It 'passes a custom policy with one class and an approved device' {
+        $files = [pscustomobject]@{ InstancePathId = 'USBSTOR\DISK\SERA&0' } |
+            New-DefenderDcPolicy -Usb ReadOnly -OutputPath (Join-Path $TestDrive 'custom')
+        Get-PolicyTestResult -GroupsXmlPath $files.GroupsXmlPath -RulesXmlPath $files.EnforceRulesXmlPath -SecuredClasses $DefaultClasses |
+            Should -BeTrue
+    }
+
     It 'passes the shipped policy with the three default classes in <mode> mode' -ForEach @(
         @{ Mode = 'Audit' }
         @{ Mode = 'Enforce' }

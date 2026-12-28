@@ -10,6 +10,7 @@ surface (file-path REG_SZ + XML, per WindowsDefender.admx).
 
 ```text
 Set-DefenderDcPolicy [-Mode] <String> [[-GroupsXmlPath] <String>] [[-RulesXmlPath] <String>]
+ [[-AuditRulesXmlPath] <String>] [[-EnforceRulesXmlPath] <String>]
  [-SkipMpCmdRunValidation] [-SkipGpUpdate] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
  [<CommonParameters>]
 ```
@@ -98,7 +99,7 @@ Aliases:
 Required: False
 Position: 2
 Default value: None
-Accept pipeline input: False
+Accept pipeline input: True (ByPropertyName)
 Accept wildcard characters: False
 ```
 
@@ -117,6 +118,40 @@ Required: False
 Position: 3
 Default value: None
 Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AuditRulesXmlPath
+
+Path to the Audit rules from New-DefenderDcPolicy. Supply the matching GroupsXmlPath.
+An explicit RulesXmlPath takes precedence.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 4
+Default value: None
+Accept pipeline input: True (ByPropertyName)
+Accept wildcard characters: False
+```
+
+### -EnforceRulesXmlPath
+
+Path to the Enforce rules from New-DefenderDcPolicy. Supply the matching GroupsXmlPath.
+An explicit RulesXmlPath takes precedence.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 5
+Default value: None
+Accept pipeline input: True (ByPropertyName)
 Accept wildcard characters: False
 ```
 
@@ -213,6 +248,8 @@ Accept wildcard characters: False
 This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
+
+Pipe one policy from New-DefenderDcPolicy. Multiple policies are rejected before registry changes.
 
 ## OUTPUTS
 
