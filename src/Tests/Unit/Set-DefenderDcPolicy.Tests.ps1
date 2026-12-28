@@ -284,6 +284,20 @@ Describe 'Set-DefenderDcPolicy' {
             }
         }
 
+        It 'rejects multiple policies before any registry change' {
+            InModuleScope DefenderDeviceControlUnmanaged {
+                Mock Remove-DcPolicy { }
+                Mock Invoke-DcRegistryWrites { }
+                Mock Test-DcIsElevated { $false }
+                $first = [pscustomobject]@{ GroupsXmlPath = 'a.xml'; AuditRulesXmlPath = 'rules-a.xml' }
+                $second = [pscustomobject]@{ GroupsXmlPath = 'b.xml'; AuditRulesXmlPath = 'rules-b.xml' }
+                { $first, $second | Set-DefenderDcPolicy -Mode Audit -Confirm:$false } |
+                    Should -Throw '*exactly one policy*'
+                Should -Invoke Remove-DcPolicy -Times 0 -Exactly
+                Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
+            }
+        }
+
         It 'Mode Audit consumes the piped AuditRulesXmlPath' {
             # $TestDrive does not flow into InModuleScope; pass it explicitly.
             InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TestRoot = $TestDrive } {

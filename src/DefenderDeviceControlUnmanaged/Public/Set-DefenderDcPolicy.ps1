@@ -69,7 +69,7 @@ function Set-DefenderDcPolicy {
 .EXAMPLE
     New-DefenderDcPolicy -Usb ReadOnly -OutputPath .\policy\ | Set-DefenderDcPolicy -Mode Audit
 
-    Craft and apply a custom policy in one pipeline.
+    Craft and apply a custom policy in one pipeline. Pipe exactly one policy at a time.
 
 .INPUTS
     PSCustomObject. An object with GroupsXmlPath and the rules path for -Mode
@@ -78,8 +78,6 @@ function Set-DefenderDcPolicy {
 .LINK
     https://lukeevanstech.github.io/defender-device-control-unmanaged/
 #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseProcessBlockForPipelineCommand', '',
-        Justification = 'Accepts one pipeline-bound PolicyFiles object and consumes its bound properties once.')]
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory)]
@@ -106,102 +104,119 @@ function Set-DefenderDcPolicy {
         [ref] $ApplyStarted
     )
 
-    Set-StrictMode -Version Latest
-    $ErrorActionPreference = 'Stop'
+    begin {
+        $policyCount = 0
+    }
 
-    if (-not (Test-DcIsElevated)) { throw "Set-DefenderDcPolicy: must be run elevated." }
-
-    $transcript = Start-DcTranscript -CmdletName 'Set-DefenderDcPolicy'
-    try {
-        try { $defender = Get-DcComputerStatus } catch {
-            # Wrap the original ErrorRecord so the caller still has the typed exception + stack trace.
-            throw [System.Management.Automation.ErrorRecord]::new(
-                [System.InvalidOperationException]::new(
-                    "Set-DefenderDcPolicy: Get-MpComputerStatus failed: $($_.Exception.Message)",
-                    $_.Exception),
-                'DefenderDeviceControlUnmanaged.DefenderQueryFailed',
-                [System.Management.Automation.ErrorCategory]::ResourceUnavailable,
-                $null)
+    process {
+        # Never apply the first policy before checking the rest of the pipeline.
+        $policyCount++
+        if ($policyCount -gt 1) {
+            throw 'Set-DefenderDcPolicy: pipe exactly one policy at a time.'
         }
-        if (-not $defender.AMServiceEnabled) { throw "Set-DefenderDcPolicy: Defender service not enabled." }
-        Write-Verbose "Defender AM engine $($defender.AMEngineVersion), TamperProtection=$($defender.IsTamperProtected)"
+    }
 
-        if ($Mode -eq 'Off') {
-            Write-Verbose "Removing Device Control policy."
-            if ($PSCmdlet.ShouldProcess('Device Control policy registry', 'Remove policy state')) {
+    end {
+        if ($policyCount -eq 0) {
+            throw 'Set-DefenderDcPolicy: expected a policy in piped input.'
+        }
+
+        Set-StrictMode -Version Latest
+        $ErrorActionPreference = 'Stop'
+
+        if (-not (Test-DcIsElevated)) { throw "Set-DefenderDcPolicy: must be run elevated." }
+
+        $transcript = Start-DcTranscript -CmdletName 'Set-DefenderDcPolicy'
+        try {
+            try { $defender = Get-DcComputerStatus } catch {
+                # Wrap the original ErrorRecord so the caller still has the typed exception + stack trace.
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.InvalidOperationException]::new(
+                        "Set-DefenderDcPolicy: Get-MpComputerStatus failed: $($_.Exception.Message)",
+                        $_.Exception),
+                    'DefenderDeviceControlUnmanaged.DefenderQueryFailed',
+                    [System.Management.Automation.ErrorCategory]::ResourceUnavailable,
+                    $null)
+            }
+            if (-not $defender.AMServiceEnabled) { throw "Set-DefenderDcPolicy: Defender service not enabled." }
+            Write-Verbose "Defender AM engine $($defender.AMEngineVersion), TamperProtection=$($defender.IsTamperProtected)"
+
+            if ($Mode -eq 'Off') {
+                Write-Verbose "Removing Device Control policy."
+                if ($PSCmdlet.ShouldProcess('Device Control policy registry', 'Remove policy state')) {
+                    Remove-DcPolicy
+                    if (-not $SkipGpUpdate -and $PSCmdlet.ShouldProcess('Group Policy', 'gpupdate /force')) {
+                        & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
+                    }
+                    if ($PSCmdlet.ShouldProcess('Defender engine', 'Update-MpSignature')) {
+                        Update-MpSignature -UpdateSource MMPC -ErrorAction SilentlyContinue
+                    }
+                }
+                return
+            }
+
+            # Pipeline support: New-DefenderDcPolicy emits one PolicyFiles object
+            # with both rules paths; -Mode picks the right one. Explicit
+            # -RulesXmlPath always wins.
+            if (-not $RulesXmlPath) {
+                if ($Mode -eq 'Audit' -and $AuditRulesXmlPath)     { $RulesXmlPath = $AuditRulesXmlPath }
+                if ($Mode -eq 'Enforce' -and $EnforceRulesXmlPath) { $RulesXmlPath = $EnforceRulesXmlPath }
+            }
+            # Piped input that did not bind must never fall back to the starter policy.
+            if ($MyInvocation.ExpectingInput -and -not ($GroupsXmlPath -and $RulesXmlPath)) {
+                throw "Set-DefenderDcPolicy: piped input must supply GroupsXmlPath and the rules path for -Mode $Mode."
+            }
+
+            $defaultPolicyDir = Join-Path $PSScriptRoot '..\policy'
+            if (-not $GroupsXmlPath) { $GroupsXmlPath = Join-Path $defaultPolicyDir 'PolicyGroups.xml' }
+            if (-not $RulesXmlPath)  { $RulesXmlPath  = Join-Path $defaultPolicyDir "PolicyRules.$Mode.xml" }
+            $GroupsXmlPath = [System.IO.Path]::GetFullPath($GroupsXmlPath)
+            $RulesXmlPath  = [System.IO.Path]::GetFullPath($RulesXmlPath)
+
+            foreach ($p in $GroupsXmlPath, $RulesXmlPath) {
+                if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+                    throw "Set-DefenderDcPolicy: required policy file not found: $p"
+                }
+            }
+
+            Write-Verbose "Groups: $GroupsXmlPath"
+            Write-Verbose "Rules:  $RulesXmlPath"
+
+            # Use the public Test-DefenderDcPolicyXml validator (which layers BOM /
+            # xml-declaration / PolicyRule.Name-as-child / Options-bitmask checks on
+            # top of Read-DcPolicyXml + MpCmdRun) so a caller-supplied XML faces the
+            # same contract whether they ran Test-DefenderDcPolicyXml first or not.
+            if (-not (Test-DefenderDcPolicyXml -Path $GroupsXmlPath -Kind Groups -SkipEngineValidation:$SkipMpCmdRunValidation)) {
+                throw "Set-DefenderDcPolicy: GroupsXmlPath failed validation: $GroupsXmlPath"
+            }
+            if (-not (Test-DefenderDcPolicyXml -Path $RulesXmlPath -Kind Rules -SkipEngineValidation:$SkipMpCmdRunValidation)) {
+                throw "Set-DefenderDcPolicy: RulesXmlPath failed validation: $RulesXmlPath"
+            }
+
+            $manifest = Get-DcRegistryManifest -GroupsXmlPath $GroupsXmlPath -RulesXmlPath $RulesXmlPath
+
+            if ($PSCmdlet.ShouldProcess('Device Control policy registry', "Apply $Mode policy state")) {
+                Write-Verbose "Removing any prior Device Control policy state before re-applying."
+                if ($null -ne $ApplyStarted) { $ApplyStarted.Value = $true }
                 Remove-DcPolicy
+
+                Invoke-DcRegistryWrites -Manifest $manifest
+
                 if (-not $SkipGpUpdate -and $PSCmdlet.ShouldProcess('Group Policy', 'gpupdate /force')) {
                     & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
                 }
+
                 if ($PSCmdlet.ShouldProcess('Defender engine', 'Update-MpSignature')) {
                     Update-MpSignature -UpdateSource MMPC -ErrorAction SilentlyContinue
                 }
             }
-            return
         }
-
-        # Pipeline support: New-DefenderDcPolicy emits one PolicyFiles object
-        # with both rules paths; -Mode picks the right one. Explicit
-        # -RulesXmlPath always wins. (Single piped object, so the implicit
-        # end-block body sees its bound properties - no process block needed.)
-        if (-not $RulesXmlPath) {
-            if ($Mode -eq 'Audit' -and $AuditRulesXmlPath)     { $RulesXmlPath = $AuditRulesXmlPath }
-            if ($Mode -eq 'Enforce' -and $EnforceRulesXmlPath) { $RulesXmlPath = $EnforceRulesXmlPath }
+        finally {
+            # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
+            # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
+            # finally block must clean up regardless; swallow the benign case.
+            try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
+            Write-Verbose "Set-DefenderDcPolicy transcript: $transcript"
         }
-        # Piped input that did not bind must never fall back to the starter policy.
-        if ($MyInvocation.ExpectingInput -and -not ($GroupsXmlPath -and $RulesXmlPath)) {
-            throw "Set-DefenderDcPolicy: piped input must supply GroupsXmlPath and the rules path for -Mode $Mode."
-        }
-
-        $defaultPolicyDir = Join-Path $PSScriptRoot '..\policy'
-        if (-not $GroupsXmlPath) { $GroupsXmlPath = Join-Path $defaultPolicyDir 'PolicyGroups.xml' }
-        if (-not $RulesXmlPath)  { $RulesXmlPath  = Join-Path $defaultPolicyDir "PolicyRules.$Mode.xml" }
-        $GroupsXmlPath = [System.IO.Path]::GetFullPath($GroupsXmlPath)
-        $RulesXmlPath  = [System.IO.Path]::GetFullPath($RulesXmlPath)
-
-        foreach ($p in $GroupsXmlPath, $RulesXmlPath) {
-            if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
-                throw "Set-DefenderDcPolicy: required policy file not found: $p"
-            }
-        }
-
-        Write-Verbose "Groups: $GroupsXmlPath"
-        Write-Verbose "Rules:  $RulesXmlPath"
-
-        # Use the public Test-DefenderDcPolicyXml validator (which layers BOM /
-        # xml-declaration / PolicyRule.Name-as-child / Options-bitmask checks on
-        # top of Read-DcPolicyXml + MpCmdRun) so a caller-supplied XML faces the
-        # same contract whether they ran Test-DefenderDcPolicyXml first or not.
-        if (-not (Test-DefenderDcPolicyXml -Path $GroupsXmlPath -Kind Groups -SkipEngineValidation:$SkipMpCmdRunValidation)) {
-            throw "Set-DefenderDcPolicy: GroupsXmlPath failed validation: $GroupsXmlPath"
-        }
-        if (-not (Test-DefenderDcPolicyXml -Path $RulesXmlPath -Kind Rules -SkipEngineValidation:$SkipMpCmdRunValidation)) {
-            throw "Set-DefenderDcPolicy: RulesXmlPath failed validation: $RulesXmlPath"
-        }
-
-        $manifest = Get-DcRegistryManifest -GroupsXmlPath $GroupsXmlPath -RulesXmlPath $RulesXmlPath
-
-        if ($PSCmdlet.ShouldProcess('Device Control policy registry', "Apply $Mode policy state")) {
-            Write-Verbose "Removing any prior Device Control policy state before re-applying."
-            if ($null -ne $ApplyStarted) { $ApplyStarted.Value = $true }
-            Remove-DcPolicy
-
-            Invoke-DcRegistryWrites -Manifest $manifest
-
-            if (-not $SkipGpUpdate -and $PSCmdlet.ShouldProcess('Group Policy', 'gpupdate /force')) {
-                & gpupdate.exe /force 2>&1 | ForEach-Object { Write-Verbose "  $_" }
-            }
-
-            if ($PSCmdlet.ShouldProcess('Defender engine', 'Update-MpSignature')) {
-                Update-MpSignature -UpdateSource MMPC -ErrorAction SilentlyContinue
-            }
-        }
-    }
-    finally {
-        # Stop-Transcript throws "host is not currently transcribing" under -WhatIf
-        # (Start-Transcript honors $WhatIfPreference and becomes a no-op). The
-        # finally block must clean up regardless; swallow the benign case.
-        try { Stop-Transcript | Out-Null } catch { Write-Debug "Stop-Transcript skipped: $($_.Exception.Message)" }
-        Write-Verbose "Set-DefenderDcPolicy transcript: $transcript"
     }
 }

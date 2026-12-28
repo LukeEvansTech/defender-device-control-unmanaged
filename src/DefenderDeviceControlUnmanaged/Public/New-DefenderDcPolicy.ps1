@@ -32,7 +32,8 @@ function New-DefenderDcPolicy {
 
     .PARAMETER AllowDevice
         Device objects from Get-DefenderDcDevice (pipeline-friendly). Each
-        contributes its InstancePathId (serial-specific match, any slot).
+        contributes its InstancePathId. A serial with a numeric slot suffix
+        matches across slots. Generated device paths keep their exact port.
 
     .PARAMETER AllowDeviceFile
         Path to a JSON device list written by Get-DefenderDcDevice -OutFile.
