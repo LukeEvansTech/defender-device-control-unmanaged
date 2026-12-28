@@ -1,6 +1,6 @@
 function Get-DcRegistryManifest {
     [CmdletBinding()]
-    [OutputType([pscustomobject[]])]
+    [OutputType([pscustomobject[]], [System.Array])]
     param(
         [Parameter(Mandatory)]
         [string] $GroupsXmlPath,
@@ -20,9 +20,38 @@ function Get-DcRegistryManifest {
         throw "Get-DcRegistryManifest: RulesXmlPath must be an absolute path; got '$RulesXmlPath'."
     }
 
+    # The class names a <PrimaryId> may have, as listed in
+    # docs/docs/howto/extend-device-categories.md (Step 2).
+    $knownClasses = @('RemovableMediaDevices', 'CdRomDevices', 'WpdDevices', 'PrinterDevices')
+
+    # Only a readable Groups document can determine the secured classes.
+    try {
+        $doc = Read-DcPolicyXml -Path $GroupsXmlPath -AsDocument -ErrorAction Stop
+        if ($doc.DocumentElement.LocalName -ne 'Groups') {
+            throw 'Expected a Groups document with at least one Group.'
+        }
+    } catch {
+        throw "Get-DcRegistryManifest: could not read device classes from '$GroupsXmlPath'. $($_.Exception.Message)"
+    }
+    $groupClasses = @(
+        $doc.SelectNodes("//*[local-name()='PrimaryId']") |
+            ForEach-Object { $_.InnerText.Trim() } |
+            Where-Object { $_ -ne '' }
+    )
+
+    $unknownClasses = @($groupClasses | Where-Object { $_ -notin $knownClasses })
+    if ($unknownClasses.Count -gt 0) {
+        throw "Get-DcRegistryManifest: $GroupsXmlPath has an unknown PrimaryId '$($unknownClasses[0])'. Valid values: $($knownClasses -join ', ')."
+    }
+
+    # The defaults always stay, in their fixed order. Added names are taken from
+    # $knownClasses, not from the file, because the value is '|'-separated.
+    $securedClasses = @($script:DcSecuredClasses.Split('|'))
+    $securedClasses += @($knownClasses | Where-Object { $_ -in $groupClasses -and $_ -notin $securedClasses })
+
     $writes = New-Object System.Collections.Generic.List[object]
     $writes.Add([pscustomobject]@{ Path = $script:DcRoot;      Name = 'DefaultEnforcement';          Type = 'DWord';  Value = 1 })
-    $writes.Add([pscustomobject]@{ Path = $script:DcRoot;      Name = 'SecuredDevicesConfiguration'; Type = 'String'; Value = $script:DcSecuredClasses })
+    $writes.Add([pscustomobject]@{ Path = $script:DcRoot;      Name = 'SecuredDevicesConfiguration'; Type = 'String'; Value = ($securedClasses -join '|') })
     $writes.Add([pscustomobject]@{ Path = $script:DcGroupsKey; Name = 'PolicyGroups';                Type = 'String'; Value = $GroupsXmlPath })
     $writes.Add([pscustomobject]@{ Path = $script:DcRulesKey;  Name = 'PolicyRules';                 Type = 'String'; Value = $RulesXmlPath })
     $writes.Add([pscustomobject]@{ Path = $script:DcFeatures;  Name = 'DeviceControlEnabled';        Type = 'DWord';  Value = 1 })

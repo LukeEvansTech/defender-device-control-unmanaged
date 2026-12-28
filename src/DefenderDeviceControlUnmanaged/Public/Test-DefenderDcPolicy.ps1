@@ -8,6 +8,21 @@ function Test-DefenderDcPolicy {
     returns boolean (true if all checks passed). Prints a dynamic-test
     recipe the operator can drive with a real USB stick.
 
+    For Audit and Enforce, each registered XML path has a permissions check.
+    The check trusts Administrators, SYSTEM, the Windows Modules Installer
+    and the current user if that user belongs to Administrators. A warning
+    about ownership or write, delete or control rights granted to other accounts
+    identifies the account and path. The check ignores deny entries, so
+    review effective permissions separately.
+
+    The check also examines parent directories up to the root. Use direct
+    paths for the policy files. A reparse point anywhere on a registered
+    path, including a junction or symbolic link, makes the check fail.
+
+    In Audit and Enforce, a Fixed volume on a USB disk prompts an
+    informational note when storage information is available. It does
+    not affect the check result.
+
 .PARAMETER ExpectMode
     Audit, Enforce, or Off. The state we expect to find. Default Audit.
 
@@ -77,9 +92,12 @@ function Test-DefenderDcPolicy {
             $defEnf -eq 1
         } 'must be 1' $failureRef
 
-        Write-DcCheckResult 'SecuredDevicesConfiguration scopes Removable + CdRom + Wpd' {
-            $secured -eq 'RemovableMediaDevices|CdRomDevices|WpdDevices'
-        } 'must be exactly "RemovableMediaDevices|CdRomDevices|WpdDevices"' $failureRef
+        Write-DcCheckResult 'SecuredDevicesConfiguration matches the registered Policy Groups XML' {
+            if ([string]::IsNullOrEmpty($groupsXml) -or [string]::IsNullOrEmpty($rulesXml)) { return $false }
+            $manifest = Get-DcRegistryManifest -GroupsXmlPath $groupsXml -RulesXmlPath $rulesXml -ErrorAction Stop
+            $expected = ($manifest | Where-Object Name -EQ 'SecuredDevicesConfiguration').Value
+            $secured -eq $expected
+        } "must be '$script:DcSecuredClasses', then any other class that a group names as PrimaryId" $failureRef
 
         Write-DcCheckResult 'Policy Groups\PolicyGroups REG_SZ exists' {
             -not [string]::IsNullOrEmpty($groupsXml)
@@ -89,9 +107,12 @@ function Test-DefenderDcPolicy {
             -not [string]::IsNullOrEmpty($groupsXml) -and (Test-Path -LiteralPath $groupsXml -PathType Leaf)
         } 'file at the registered path must exist' $failureRef
 
+        # Share the parsed records across the check scriptblocks.
+        $policy = @{ Groups = @(); Rules = @() }
         Write-DcCheckResult 'Policy Groups XML parses with at least one Group' {
             if ([string]::IsNullOrEmpty($groupsXml) -or -not (Test-Path -LiteralPath $groupsXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $groupsXml).Count -ge 1
+            $policy.Groups = @(Read-DcPolicyXml -Path $groupsXml)
+            $policy.Groups.Count -ge 1 -and $policy.Groups[0].Kind -eq 'Group'
         } 'must contain at least one <Group> element' $failureRef
 
         Write-DcCheckResult 'Policy Rules\PolicyRules REG_SZ exists' {
@@ -104,17 +125,41 @@ function Test-DefenderDcPolicy {
 
         Write-DcCheckResult 'Policy Rules XML parses with at least one PolicyRule' {
             if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
-            @(Read-DcPolicyXml -Path $rulesXml).Count -ge 1
+            $policy.Rules = @(Read-DcPolicyXml -Path $rulesXml)
+            $policy.Rules.Count -ge 1 -and $policy.Rules[0].Kind -eq 'Rule'
         } 'must contain at least one <PolicyRule> element' $failureRef
+
+        Write-DcCheckResult 'Policy rules reference registered groups' {
+            if (-not $policy.Groups.Count -or -not $policy.Rules.Count) { return $false }
+            $ids = @($policy.Groups | ForEach-Object { $_.Id.Trim() })
+            foreach ($rule in $policy.Rules) {
+                $node = ([xml]$rule.RawXml).DocumentElement
+                if ($null -eq $node.SelectSingleNode('IncludedIdList/GroupId')) { return $false }
+                foreach ($ref in $node.SelectNodes('IncludedIdList/GroupId | ExcludedIdList/GroupId')) {
+                    if ($ref.InnerText.Trim() -notin $ids) { return $false }
+                }
+            }
+            $true
+        } 'each rule must include a group and all GroupId values must exist in the Groups XML' $failureRef
 
         $expectedType = if ($ExpectMode -eq 'Audit') { 'AuditAllowed' } else { 'Deny' }
         Write-DcCheckResult "Rules XML uses Entry Type=$expectedType (matches ExpectMode)" {
-            if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
-            foreach ($r in (Read-DcPolicyXml -Path $rulesXml)) {
+            if (-not $policy.Rules.Count) { return $false }
+            foreach ($r in $policy.Rules) {
                 if ($r.EntryTypes -notcontains $expectedType) { return $false }
             }
             $true
         } "Mode $ExpectMode requires at least one $expectedType entry per rule" $failureRef
+
+        Write-DcCheckResult 'Policy Groups XML ownership and grants pass the administrator check' {
+            if ([string]::IsNullOrEmpty($groupsXml) -or -not (Test-Path -LiteralPath $groupsXml -PathType Leaf)) { return $false }
+            Test-DcAdminOnlyPath -Path $groupsXml
+        } 'review the owner and write or control grants on the registered path' $failureRef
+
+        Write-DcCheckResult 'Policy Rules XML ownership and grants pass the administrator check' {
+            if ([string]::IsNullOrEmpty($rulesXml) -or -not (Test-Path -LiteralPath $rulesXml -PathType Leaf)) { return $false }
+            Test-DcAdminOnlyPath -Path $rulesXml
+        } 'review the owner and write or control grants on the registered path' $failureRef
 
         Write-DcCheckResult 'Engine reports DeviceControlState != Disabled' {
             $prop = $status.PSObject.Properties['DeviceControlState']
@@ -129,6 +174,33 @@ function Test-DefenderDcPolicy {
             try { $dt = [datetime]$v } catch { return $false }
             $dt.Year -ge 2000
         } '1601-01-01 sentinel means engine never read the policy' $failureRef
+
+        # Follow the disk's own partitions. A Fixed volume on another bus
+        # says nothing about the attached USB media.
+        try {
+            $usbDisks = Get-Disk -ErrorAction Stop | Where-Object { $_.BusType -eq 'USB' }
+            :disks foreach ($disk in $usbDisks) {
+                try {
+                    $partitions = Get-Partition -DiskNumber $disk.Number -ErrorAction Stop
+                } catch {
+                    continue
+                }
+                foreach ($partition in $partitions) {
+                    try {
+                        $volume = Get-Volume -Partition $partition -ErrorAction Stop
+                        if ($null -ne $volume -and $volume.DriveType -eq 'Fixed') {
+                            Write-Host '  Note: A USB disk has a Fixed volume. The starter policy may not cover it. Check this device separately.' -ForegroundColor Yellow
+                            break disks
+                        }
+                    } catch {
+                        # Some partitions have no readable volume.
+                        continue
+                    }
+                }
+            }
+        } catch {
+            Write-Verbose 'USB disk information is unavailable.'
+        }
     }
 
     Write-Host ""

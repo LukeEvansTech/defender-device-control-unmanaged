@@ -56,9 +56,10 @@ function Set-DefenderDcPolicy {
     Apply policy in Enforce mode.
 
 .EXAMPLE
-    Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\MyPolicy\Groups.xml' -RulesXmlPath 'C:\MyPolicy\Rules.xml'
+    Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' -RulesXmlPath 'C:\Program Files\MyPolicy\Rules.xml'
 
-    Deploy a custom policy XML pair.
+    Deploy a custom policy XML pair. Keep the files in a folder that only
+    administrators can change, such as a folder under C:\Program Files.
 
 .EXAMPLE
     Set-DefenderDcPolicy -Mode Off
@@ -98,7 +99,11 @@ function Set-DefenderDcPolicy {
 
         [switch] $SkipMpCmdRunValidation,
 
-        [switch] $SkipGpUpdate
+        [switch] $SkipGpUpdate,
+
+        # The USB test needs to distinguish validation errors from partial writes.
+        [Parameter(DontShow = $true)]
+        [ref] $ApplyStarted
     )
 
     Set-StrictMode -Version Latest
@@ -178,6 +183,7 @@ function Set-DefenderDcPolicy {
 
         if ($PSCmdlet.ShouldProcess('Device Control policy registry', "Apply $Mode policy state")) {
             Write-Verbose "Removing any prior Device Control policy state before re-applying."
+            if ($null -ne $ApplyStarted) { $ApplyStarted.Value = $true }
             Remove-DcPolicy
 
             Invoke-DcRegistryWrites -Manifest $manifest

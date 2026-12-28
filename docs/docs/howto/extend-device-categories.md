@@ -1,7 +1,9 @@
 # Extend device categories
 
 The starter policy XMLs cover three device classes: removable storage (USB sticks and
-external HDDs), WPD/MTP devices (phones and cameras), and optical drives. You may need
+other disks that report as Removable), WPD/MTP devices (phones and cameras), and optical
+drives. USB disks that report as Fixed are not covered -- see
+[Disks that report as Fixed](#disks-that-report-as-fixed). You may need
 to target a different device class, apply a different access mask, or carve out a
 specific device by hardware ID. This page shows the full workflow for extending the
 shipped XML pair with a new group and rule.
@@ -28,12 +30,15 @@ sequenceDiagram
 
 ## Step 1: Copy the starter XML to a working location
 
-The shipped XMLs live inside the module. Copy them to a location you own before editing.
+The shipped XMLs live inside the module. Copy them to a folder that only administrators can
+change, such as a new folder under `C:\Program Files`. Run the commands in an elevated session,
+and open the editor in Steps 2 and 3 as administrator too.
 
 ```powershell
 $src = (Get-Module DefenderDeviceControlUnmanaged -ListAvailable | Select-Object -First 1).ModuleBase
-Copy-Item "$src\policy\PolicyGroups.xml"      C:\MyPolicy\Groups.xml
-Copy-Item "$src\policy\PolicyRules.Enforce.xml" C:\MyPolicy\Rules.xml
+New-Item -ItemType Directory -Path 'C:\Program Files\MyPolicy' -Force
+Copy-Item "$src\policy\PolicyGroups.xml"        'C:\Program Files\MyPolicy\Groups.xml'
+Copy-Item "$src\policy\PolicyRules.Enforce.xml" 'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
 If you want an Audit rule set as the base, copy `PolicyRules.Audit.xml` instead.
@@ -42,17 +47,18 @@ If you want an Audit rule set as the base, copy `PolicyRules.Audit.xml` instead.
 
 ## Step 2: Add a new `<Group>` to Groups.xml
 
-Open `C:\MyPolicy\Groups.xml` in an editor. The existing groups use `MatchType=MatchAny`
-and a single `<PrimaryId>` child. Add a second group below the three existing ones.
+Open `C:\Program Files\MyPolicy\Groups.xml` in an editor. The existing groups use
+`MatchType=MatchAny` and a single `<PrimaryId>` child. Add a second group below the three
+existing ones.
 
 The recognised `PrimaryId` values are:
 
-| Value | Device class |
-|---|---|
-| `RemovableMediaDevices` | USB sticks, external HDDs |
-| `WpdDevices` | MTP/PTP devices (phones, cameras) |
-| `CdRomDevices` | Optical drives |
-| `PrinterDevices` | Printers (USB and network-attached) |
+| Value                   | Device class                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `RemovableMediaDevices` | Disks that report as Removable (USB sticks, some external HDDs) |
+| `WpdDevices`            | MTP/PTP devices (phones, cameras)                               |
+| `CdRomDevices`          | Optical drives                                                  |
+| `PrinterDevices`        | Printers (USB and network-attached)                             |
 
 Example -- add a printer group:
 
@@ -70,6 +76,15 @@ Choose a new GUID for `Id`. You can generate one with `[System.Guid]::NewGuid()`
 PowerShell. The GUID must be wrapped in curly braces and must not clash with any
 existing group GUID.
 
+The printer example needs a module version later than 1.0.1. From that version on,
+`Set-DefenderDcPolicy` adds `PrinterDevices` to the `SecuredDevicesConfiguration` registry
+value when a group names it, and `Test-DefenderDcPolicy` expects it there. To see the
+installed version:
+
+```powershell
+(Get-Module DefenderDeviceControlUnmanaged -ListAvailable | Select-Object -First 1).Version
+```
+
 To match multiple descriptors in one group -- for example a vendor-specific device ID
 alongside a PrimaryId -- add additional child elements inside `<DescriptorIdList>`.
 Each child is evaluated as an OR when `MatchType=MatchAny`.
@@ -78,7 +93,7 @@ Each child is evaluated as an OR when `MatchType=MatchAny`.
 
 ## Step 3: Add a matching `<PolicyRule>` to Rules.xml
 
-Open `C:\MyPolicy\Rules.xml`. Add a rule that references the new group GUID via
+Open `C:\Program Files\MyPolicy\Rules.xml`. Add a rule that references the new group GUID via
 `<IncludedIdList>`. Use the same GUID you assigned in Step 2.
 
 ```xml
@@ -103,14 +118,14 @@ Open `C:\MyPolicy\Rules.xml`. Add a rule that references the new group GUID via
 
 Common `AccessMask` values:
 
-| Decimal | Meaning |
-|---|---|
-| 1 | Read |
-| 2 | Write |
-| 4 | Execute |
-| 6 | Write + Execute (2+4) |
-| 48 | MTP Send/Receive + File Execute (WPD) |
-| 64 | Print |
+| Decimal | Meaning                               |
+| ------- | ------------------------------------- |
+| 1       | Read                                  |
+| 2       | Write                                 |
+| 4       | Execute                               |
+| 6       | Write + Execute (2+4)                 |
+| 48      | MTP Send/Receive + File Execute (WPD) |
+| 64      | Print                                 |
 
 The Deny entry blocks the access. The paired `AuditDenied` entry (Options=3) emits the
 blocked-event telemetry. Omitting `AuditDenied` means the deny still happens but no
@@ -124,8 +139,8 @@ Validate before writing anything to the registry. See
 [Validate custom XML](validate-custom-xml.md) for full detail on what each layer checks.
 
 ```powershell
-Test-DefenderDcPolicyXml -Path C:\MyPolicy\Groups.xml -Kind Groups
-Test-DefenderDcPolicyXml -Path C:\MyPolicy\Rules.xml  -Kind Rules
+Test-DefenderDcPolicyXml -Path 'C:\Program Files\MyPolicy\Groups.xml' -Kind Groups
+Test-DefenderDcPolicyXml -Path 'C:\Program Files\MyPolicy\Rules.xml'  -Kind Rules
 ```
 
 Both must return `True`. If either returns `False`, the `Write-Error` output tells you
@@ -137,8 +152,8 @@ exactly which constraint failed.
 
 ```powershell
 Set-DefenderDcPolicy -Mode Enforce `
-    -GroupsXmlPath C:\MyPolicy\Groups.xml `
-    -RulesXmlPath  C:\MyPolicy\Rules.xml
+    -GroupsXmlPath 'C:\Program Files\MyPolicy\Groups.xml' `
+    -RulesXmlPath  'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
 The cmdlet re-validates, removes any prior policy state, writes the 5 registry values,
@@ -155,6 +170,42 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 
 All static checks should report PASS. The engine's `DeviceControlState` must not be
 `Disabled` and `DeviceControlPoliciesLastUpdated` must be a date after the epoch sentinel.
+
+From the first version after 1.0.1, the two XML path checks flag owners
+and write, delete or control grants outside the trusted accounts.
+For each flagged account, a warning identifies the account and path.
+Review effective permissions separately because the checks ignore deny
+entries. If needed, copy the files to a folder as in Step 1, check their
+content and repeat Step 5 with the new paths.
+
+---
+
+## Disks that report as Fixed
+
+Some USB disks, for example some external HDDs, report to Windows as Fixed and not as
+Removable. The starter policy does not cover them, and this module has no ready-made rule
+for them today. To see how an attached disk reports, look at the `DriveType` column of
+`Get-Volume`.
+
+The steps on this page do not close that gap. Microsoft's
+[device control policies reference](https://learn.microsoft.com/en-us/defender-endpoint/device-control-policies)
+lists the descriptors a group can use:
+
+- `PrimaryId` has only the four values in the table in Step 2. None of them stands for
+  Fixed disks.
+- `BusId` names the bus, with `USB` and `SCSI` as the examples. The reference does not say
+  whether it matches a disk that reports as Fixed. Internal disks and some USB disks can
+  both appear under `SCSI`, so that value can match an internal disk.
+- `InstancePathId`, `DeviceId`, `HardwareId`, `FriendlyNameId`, `SerialNumberId`, `VID`,
+  `PID` and `VID_PID` identify a device, a model or a vendor, not a media type.
+
+The reference also says that when device types are configured, device control ignores
+requests to other device families. This module always configures `RemovableMediaDevices`,
+`CdRomDevices` and `WpdDevices`, and adds `PrinterDevices` when a group names it. A group
+built on another descriptor may therefore have no effect on a disk outside those families.
+
+No such group has been tested with this module. If you try one, use a test machine and
+start from the Audit rule set, and check that it matches no internal disk.
 
 ---
 
