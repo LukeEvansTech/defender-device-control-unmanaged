@@ -334,6 +334,14 @@ Describe 'Set-DefenderDcPolicy' {
                 Should -Throw '*no rule file was supplied*'
         }
 
+        It 'does not pair generated rules with starter groups' {
+            Mock Test-DcIsElevated { $false } -ModuleName DefenderDeviceControlUnmanaged
+            { Set-DefenderDcPolicy -Mode Audit -AuditRulesXmlPath 'audit.xml' -Confirm:$false } |
+                Should -Throw '*matching GroupsXmlPath*'
+            { Set-DefenderDcPolicy -Mode Enforce -EnforceRulesXmlPath 'enforce.xml' -Confirm:$false } |
+                Should -Throw '*matching GroupsXmlPath*'
+        }
+
         It 'Mode Audit consumes the piped AuditRulesXmlPath' {
             # $TestDrive does not flow into InModuleScope; pass it explicitly.
             InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TestRoot = $TestDrive } {

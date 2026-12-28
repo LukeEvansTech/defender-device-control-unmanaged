@@ -123,7 +123,8 @@ Accept wildcard characters: False
 
 ### -AuditRulesXmlPath
 
-Path to the Audit rules from New-DefenderDcPolicy. An explicit RulesXmlPath takes precedence.
+Path to the Audit rules from New-DefenderDcPolicy. Supply the matching GroupsXmlPath.
+An explicit RulesXmlPath takes precedence.
 
 ```yaml
 Type: String
@@ -139,7 +140,8 @@ Accept wildcard characters: False
 
 ### -EnforceRulesXmlPath
 
-Path to the Enforce rules from New-DefenderDcPolicy. An explicit RulesXmlPath takes precedence.
+Path to the Enforce rules from New-DefenderDcPolicy. Supply the matching GroupsXmlPath.
+An explicit RulesXmlPath takes precedence.
 
 ```yaml
 Type: String

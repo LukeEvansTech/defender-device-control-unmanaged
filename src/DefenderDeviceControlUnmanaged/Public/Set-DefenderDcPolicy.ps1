@@ -29,11 +29,11 @@ function Set-DefenderDcPolicy {
 
 .PARAMETER AuditRulesXmlPath
     Pipeline-bound (by property name) audit rules path from
-    New-DefenderDcPolicy. Used when -Mode Audit and no explicit -RulesXmlPath.
+    New-DefenderDcPolicy. Supply its matching -GroupsXmlPath. Used when -Mode Audit and no explicit -RulesXmlPath.
 
 .PARAMETER EnforceRulesXmlPath
     Pipeline-bound (by property name) enforce rules path from
-    New-DefenderDcPolicy. Used when -Mode Enforce and no explicit -RulesXmlPath.
+    New-DefenderDcPolicy. Supply its matching -GroupsXmlPath. Used when -Mode Enforce and no explicit -RulesXmlPath.
 
 .PARAMETER SkipMpCmdRunValidation
     Skip the engine-side XML preflight via MpCmdRun.exe -DeviceControl
@@ -67,7 +67,7 @@ function Set-DefenderDcPolicy {
     Remove the policy entirely.
 
 .EXAMPLE
-    New-DefenderDcPolicy -Usb ReadOnly -OutputPath .\policy\ | Set-DefenderDcPolicy -Mode Audit
+    New-DefenderDcPolicy -Usb ReadOnly -OutputPath "$env:ProgramFiles\DeviceControl\Revision1" | Set-DefenderDcPolicy -Mode Audit
 
     Craft and apply a custom policy in one pipeline. Pipe exactly one policy at a time.
 
@@ -133,6 +133,12 @@ function Set-DefenderDcPolicy {
             (($Mode -eq 'Audit' -and $EnforceRulesXmlPath -and -not $AuditRulesXmlPath) -or
              ($Mode -eq 'Enforce' -and $AuditRulesXmlPath -and -not $EnforceRulesXmlPath))) {
             throw "Set-DefenderDcPolicy: no rule file was supplied for $Mode mode."
+        }
+
+        if (-not $MyInvocation.ExpectingInput -and $Mode -ne 'Off' -and
+            -not $RulesXmlPath -and ($AuditRulesXmlPath -or $EnforceRulesXmlPath) -and
+            -not $GroupsXmlPath) {
+            throw 'Set-DefenderDcPolicy: supply the matching GroupsXmlPath with generated rules.'
         }
 
         Set-StrictMode -Version Latest
