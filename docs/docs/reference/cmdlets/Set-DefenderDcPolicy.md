@@ -25,6 +25,23 @@ removable storage, WPD/MTP, and optical drives.
 Supply -GroupsXmlPath
 and -RulesXmlPath to deploy your own.
 
+For Audit and Enforce, both XML paths, shipped or custom, must pass the
+administrator check before anything is changed.
+The check covers the
+owner and the write, delete and control grants of each file and its
+folder, the folders further up to the root, and links anywhere on the
+path.
+Only Administrators, SYSTEM and the Windows Modules Installer are
+accepted.
+If a path does not pass, the cmdlet stops with an error that
+names it, and the registry stays as it was.
+-WhatIf makes the same check.
+
+The registry points at the files where they are, so an administrator can
+edit them in place later.
+Install the module with -Scope AllUsers to use
+the shipped files: a module folder in a user profile does not pass.
+
 Requires administrator elevation.
 Requires MDE attach for the engine to
 consume policy (registry writes succeed on any box; engine activation
@@ -89,6 +106,7 @@ Accept wildcard characters: False
 Optional absolute path to a PolicyGroups.xml.
 Defaults to the shipped
 starter XML.
+The file must be one that only administrators can change.
 
 ```yaml
 Type: String
@@ -107,6 +125,8 @@ Accept wildcard characters: False
 Optional absolute path to a PolicyRules.\<Mode\>.xml.
 Defaults to the
 shipped starter XML matching the selected -Mode.
+The file must be
+one that only administrators can change.
 
 ```yaml
 Type: String

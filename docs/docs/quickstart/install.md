@@ -23,28 +23,31 @@ an elevated PowerShell window:
 
 ## Option A: Install from the PowerShell Gallery (preferred)
 
-This path requires outbound HTTPS to `powershellgallery.com`.
+This path requires outbound HTTPS to `powershellgallery.com`. Run it in an
+elevated session.
 
 ```powershell
-Install-Module -Name DefenderDeviceControlUnmanaged -Scope CurrentUser
+Install-Module -Name DefenderDeviceControlUnmanaged -Scope AllUsers
 Import-Module DefenderDeviceControlUnmanaged
 ```
 
-`-Scope CurrentUser` avoids an additional elevation prompt for the module
-installation itself. The cmdlets still require elevation when they write
-to the registry.
+`-Scope AllUsers` puts the module, with the starter policy files, under
+`C:\Program Files`. See
+[Where the policy files must be](#where-the-policy-files-must-be).
 
 To pin a specific version:
 
 ```powershell
-Install-Module -Name DefenderDeviceControlUnmanaged -RequiredVersion 1.0.0 -Scope CurrentUser
+Install-Module -Name DefenderDeviceControlUnmanaged -RequiredVersion 1.0.0 -Scope AllUsers
 ```
 
 ## Option B: Clone the repository and import locally (no Gallery egress)
 
-Use this path on air-gapped or Gallery-blocked machines.
+Use this path on air-gapped or Gallery-blocked machines. Run it in an
+elevated session, in a folder that only administrators can change.
 
 ```powershell
+cd $env:ProgramFiles
 git clone https://github.com/LukeEvansTech/defender-device-control-unmanaged.git
 cd defender-device-control-unmanaged
 Import-Module .\src\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanaged.psd1
@@ -52,6 +55,37 @@ Import-Module .\src\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanage
 
 The module loads from the `src\` tree directly. All 6 cmdlets are
 available immediately; no build step is required for local use.
+
+## Where the policy files must be
+
+From the first version after 1.0.1, `Set-DefenderDcPolicy` checks both policy
+files, shipped or custom, before it applies Audit or Enforce. Only
+Administrators, SYSTEM and the Windows Modules Installer may own or change the
+files and the folders they are in, and no part of the path may be a link. If
+the check does not pass, the cmdlet stops with an error that names the file,
+and the registry stays as it was. `-Mode Off` makes no such check.
+
+A module installed with `-Scope CurrentUser` is in the user's profile, so its
+starter files do not pass. A policy that was applied from there stays
+registered after the update, `Test-DefenderDcPolicy` reports FAIL for the two
+path checks, and the next `Set-DefenderDcPolicy` in Audit or Enforce mode
+stops. To move to a machine-wide installation, run in an elevated session:
+
+```powershell
+Uninstall-Module -Name DefenderDeviceControlUnmanaged -AllVersions
+Install-Module -Name DefenderDeviceControlUnmanaged -Scope AllUsers
+```
+
+Then open a new elevated session and apply the policy again in the mode you
+use, so that the registry points at the new files. Do this straight away,
+because the registered files are gone after the first command:
+
+```powershell
+Set-DefenderDcPolicy -Mode Enforce
+Test-DefenderDcPolicy -ExpectMode Enforce
+```
+
+If you use custom files, pass `-GroupsXmlPath` and `-RulesXmlPath` as before.
 
 ## Smoke test
 

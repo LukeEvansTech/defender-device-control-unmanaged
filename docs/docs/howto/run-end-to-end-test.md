@@ -42,7 +42,10 @@ enabled but the mode reads as `Off`, or if the policy tree contains keys or
 values that the test cannot restore.
 
 **\[3/7\] Apply DC at StartMode**
-Applies the shipped starter XML files. To test custom XML, use
+Applies the shipped starter XML files. The test stops here, with no change to the
+policy, if `Set-DefenderDcPolicy` does not accept the location of these files. See
+[Where the policy files must be](../quickstart/install.md#where-the-policy-files-must-be).
+To test custom XML, use
 `Test-DefenderDcPolicy` and its manual checks with your custom policy in place.
 
 **\[4/7\] Verify static state**

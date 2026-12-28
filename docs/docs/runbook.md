@@ -61,17 +61,23 @@ Two options. Use **A** unless the box can't reach the PowerShell Gallery.
 **A. From the PowerShell Gallery (preferred):**
 
 ```powershell
-Install-Module -Name DefenderDeviceControlUnmanaged -Scope CurrentUser
+Install-Module -Name DefenderDeviceControlUnmanaged -Scope AllUsers
 Import-Module DefenderDeviceControlUnmanaged
 ```
 
-**B. Clone the repository and import locally (air-gapped or Gallery-blocked):**
+**B. Clone the repository and import locally (air-gapped or Gallery-blocked).**
+Use a folder that only administrators can change:
 
 ```powershell
+cd $env:ProgramFiles
 git clone https://github.com/LukeEvansTech/defender-device-control-unmanaged.git
 cd defender-device-control-unmanaged
 Import-Module .\src\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanaged.psd1
 ```
+
+Either way, the policy files end up where only administrators can change
+them. `Set-DefenderDcPolicy` checks this before it applies a policy -- see
+[Install](quickstart/install.md#where-the-policy-files-must-be).
 
 Confirm 6 cmdlets are exposed:
 

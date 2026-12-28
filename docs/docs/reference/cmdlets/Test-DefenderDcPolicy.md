@@ -17,12 +17,15 @@ returns boolean (true if all checks passed).
 Prints a dynamic-test
 recipe the operator can drive with a real USB stick.
 
-For Audit and Enforce, each registered XML path has a permissions check.
-The check trusts Administrators, SYSTEM, the Windows Modules Installer
-and the current user if that user belongs to Administrators. A warning
-about ownership or write, delete or control rights granted to other accounts
-identifies the account and path. The check ignores deny entries, so
-review effective permissions separately.
+For Audit and Enforce, each registered XML path has the same permissions
+check that Set-DefenderDcPolicy makes before it applies a policy. The
+check trusts only Administrators, SYSTEM and the Windows Modules
+Installer. A warning about ownership or write, delete or control rights
+granted to other accounts identifies the account and path. An account
+with access under its own name is reported even if it belongs to
+Administrators, so a module folder in a user profile makes the check
+fail. The check ignores deny entries, so review effective permissions
+separately.
 
 The check also examines parent directories up to the root. Use direct
 paths for the policy files. A reparse point anywhere on a registered

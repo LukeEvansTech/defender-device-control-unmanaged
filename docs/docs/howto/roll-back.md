@@ -88,7 +88,9 @@ Set-DefenderDcPolicy -Mode Enforce `
     -RulesXmlPath  'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
-Keep custom policy files in a folder that only administrators can change.
+Keep custom policy files in a folder that only administrators can change. From the first
+version after 1.0.1, `Set-DefenderDcPolicy` stops without a change if they are not. See
+[Where the policy files must be](../quickstart/install.md#where-the-policy-files-must-be).
 
 ---
 

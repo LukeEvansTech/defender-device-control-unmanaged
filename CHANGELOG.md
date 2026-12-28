@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `Set-DefenderDcPolicy` checks both policy files, shipped or custom, before it applies Audit or Enforce. Only Administrators, SYSTEM and the Windows Modules Installer may own or change the files and the folders they are in, and no part of the path may be a link. If the check does not pass, the cmdlet stops with an error that names the file, and the registry stays as it was. Copy custom files to a folder under `C:\Program Files`, or correct the owner and permissions.
+- `Test-DefenderDcPolicy` uses the same list of accounts. It no longer accepts access that the current user has under their own name.
+- The starter policy files need a machine-wide installation: use `Install-Module -Scope AllUsers`. The files of a module installed with `-Scope CurrentUser` do not pass the check.
+- **After updating, apply the policy again** with `Set-DefenderDcPolicy` on each device, and then run `Test-DefenderDcPolicy`. An existing registration stays as it is until then.
+
 ## [1.0.1] - 2026-05-25
 
 ### Fixed

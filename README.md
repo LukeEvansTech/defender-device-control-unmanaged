@@ -20,8 +20,10 @@ flowchart LR
 
 ## 60-second install
 
+Run in an elevated PowerShell session:
+
 ```powershell
-Install-Module DefenderDeviceControlUnmanaged -Scope CurrentUser
+Install-Module DefenderDeviceControlUnmanaged -Scope AllUsers
 Set-DefenderDcPolicy -Mode Audit
 Test-DefenderDcPolicy -ExpectMode Audit
 ```

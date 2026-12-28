@@ -93,6 +93,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Test-DcIsElevated { $true }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*.xml' }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Read-DcPolicyXml { @() }
                 Mock Get-DcRegistryManifest {
@@ -121,6 +122,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Test-DcIsElevated { $true }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*.xml' }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Read-DcPolicyXml { @() }
                 Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
@@ -144,6 +146,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Test-DcIsElevated { $true }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*.xml' }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Get-DcRegistryManifest {
                     @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 })
@@ -168,6 +171,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0'; IsTamperProtected = $false } }
                 Mock Start-DcTranscript { 'test.log' }
                 Mock Stop-Transcript { }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Read-DcPolicyXml { throw 'read failed' } -ParameterFilter { $AsDocument -and $Path -like '*PolicyGroups.xml' }
                 Mock Remove-DcPolicy { }
@@ -192,6 +196,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Start-DcTranscript { '/tmp/fake.transcript.txt' }
                 Mock Stop-Transcript { }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DcXmlWithMpCmdRun {
                     if ($Kind -eq 'Groups') { [System.IO.File]::Delete($groupsPath) }
                 }
@@ -213,6 +218,7 @@ Describe 'Set-DefenderDcPolicy' {
                 Mock Test-DcIsElevated { $true }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*.xml' }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DefenderDcPolicyXml { $false }
                 Mock Read-DcPolicyXml { @() }
                 Mock Get-DcRegistryManifest { @() }
@@ -242,6 +248,224 @@ Describe 'Set-DefenderDcPolicy' {
         }
     }
 
+    Context 'Administrator check of the policy file paths (under elevation, mocked)' {
+        BeforeAll {
+            $script:PolicyDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged\policy'))
+            $script:ShippedGroups = Join-Path $PolicyDir 'PolicyGroups.xml'
+            $script:ShippedRules = Join-Path $PolicyDir 'PolicyRules.Audit.xml'
+
+            # Runs the cmdlet in Audit mode and returns the error text, if any. Only
+            # the path check and the state changes are of interest, so the steps in
+            # between are mocked. -PathCheck gives the result per path: 'rejected' or
+            # 'unreadable'. Any other path passes.
+            function Invoke-PolicySet {
+                param([hashtable] $PathCheck = @{}, [hashtable] $SetArguments = @{})
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ PathCheck = $PathCheck; SetArguments = $SetArguments } {
+                    param($PathCheck, $SetArguments)
+                    $script:TestPathCheck = $PathCheck
+                    $script:TestCheckedPaths = @()
+                    $script:TestRegisteredPaths = @()
+                    Mock Test-DcIsElevated { $true }
+                    Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                    Mock Start-DcTranscript { 'test.log' }
+                    Mock Stop-Transcript { }
+                    Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*.xml' }
+                    Mock Test-DcAdminOnlyPath {
+                        $script:TestCheckedPaths += $Path
+                        if ($script:TestPathCheck[$Path] -eq 'unreadable') { throw 'access list not readable' }
+                        $script:TestPathCheck[$Path] -ne 'rejected'
+                    }
+                    Mock Test-DefenderDcPolicyXml { $true }
+                    Mock Get-DcRegistryManifest {
+                        $script:TestRegisteredPaths = @($GroupsXmlPath, $RulesXmlPath)
+                        @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 })
+                    }
+                    Mock Remove-DcPolicy { }
+                    Mock Invoke-DcRegistryWrites { }
+                    Mock Update-MpSignature { }
+
+                    $started = $false
+                    $message = $null
+                    try {
+                        Set-DefenderDcPolicy -Mode Audit @SetArguments -SkipGpUpdate -Confirm:$false -ApplyStarted ([ref]$started)
+                    } catch {
+                        $message = $_.Exception.Message
+                    }
+                    [pscustomobject]@{
+                        Message    = $message
+                        Started    = $started
+                        Checked    = $script:TestCheckedPaths
+                        Registered = $script:TestRegisteredPaths
+                    }
+                }
+            }
+
+            function Assert-NothingChanged {
+                param([object] $Run)
+                $Run.Started | Should -BeFalse
+                foreach ($command in 'Test-DefenderDcPolicyXml', 'Remove-DcPolicy', 'Invoke-DcRegistryWrites', 'Update-MpSignature') {
+                    Should -Invoke $command -ModuleName DefenderDeviceControlUnmanaged -Times 0 -Exactly
+                }
+            }
+        }
+
+        It 'checks both shipped files, then applies the policy with their paths' {
+            $run = Invoke-PolicySet
+            $run.Message | Should -BeNullOrEmpty
+            $run.Started | Should -BeTrue
+            $run.Checked | Should -Be @($ShippedGroups, $ShippedRules)
+            $run.Registered | Should -Be @($ShippedGroups, $ShippedRules)
+            Should -Invoke Remove-DcPolicy -ModuleName DefenderDeviceControlUnmanaged -Times 1 -Exactly
+            Should -Invoke Invoke-DcRegistryWrites -ModuleName DefenderDeviceControlUnmanaged -Times 1 -Exactly
+        }
+
+        It 'stops before any change when the shipped <file> file is <state>' -ForEach @(
+            @{ File = 'Groups'; State = 'rejected' }
+            @{ File = 'Rules'; State = 'rejected' }
+            @{ File = 'Groups'; State = 'unreadable' }
+            @{ File = 'Rules'; State = 'unreadable' }
+        ) {
+            $target = if ($File -eq 'Groups') { $ShippedGroups } else { $ShippedRules }
+            $run = Invoke-PolicySet -PathCheck @{ $target = $State }
+            $run.Message.Contains("'$target'") | Should -BeTrue
+            $run.Message | Should -BeLike '*Nothing was changed.*'
+            Assert-NothingChanged -Run $run
+        }
+
+        It 'stops before any change when only the custom <file> path is rejected' -ForEach @(
+            @{ File = 'Groups' }
+            @{ File = 'Rules' }
+        ) {
+            $custom = [System.IO.Path]::GetFullPath((Join-Path $TestDrive "$File.xml"))
+            $run = Invoke-PolicySet -PathCheck @{ $custom = 'rejected' } -SetArguments @{ "${File}XmlPath" = $custom }
+            $run.Message.Contains("'$custom'") | Should -BeTrue
+            $run.Message.Contains($PolicyDir) | Should -BeFalse
+            $run.Message | Should -BeLike '*copy them to a folder that only administrators can change*'
+            Assert-NothingChanged -Run $run
+        }
+
+        It 'names both files in one error' {
+            $run = Invoke-PolicySet -PathCheck @{ $ShippedGroups = 'rejected'; $ShippedRules = 'rejected' }
+            $run.Message.Contains("'$ShippedGroups' and '$ShippedRules'") | Should -BeTrue
+            $run.Message | Should -BeLike '*-Scope AllUsers*'
+            Assert-NothingChanged -Run $run
+        }
+
+        It 'makes the same check under -WhatIf' {
+            $run = Invoke-PolicySet -PathCheck @{ $ShippedRules = 'rejected' } -SetArguments @{ WhatIf = $true }
+            $run.Message.Contains("'$ShippedRules'") | Should -BeTrue
+            Assert-NothingChanged -Run $run
+        }
+
+        It 'removes the policy in mode Off without a path check' {
+            InModuleScope DefenderDeviceControlUnmanaged {
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { 'test.log' }
+                Mock Stop-Transcript { }
+                Mock Test-DcAdminOnlyPath { $false }
+                Mock Remove-DcPolicy { }
+                Mock Update-MpSignature { }
+
+                Set-DefenderDcPolicy -Mode Off -SkipGpUpdate -Confirm:$false
+
+                Should -Invoke Test-DcAdminOnlyPath -Times 0 -Exactly
+                Should -Invoke Remove-DcPolicy -Times 1 -Exactly
+            }
+        }
+    }
+
+    Context 'Policy file paths with given access lists (Windows-only)' -Skip:($env:OS -ne 'Windows_NT') {
+        BeforeAll {
+            $script:PolicyDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\DefenderDeviceControlUnmanaged\policy'))
+            $script:CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $script:Person = 'S-1-5-21-1000-2000-3000-1001'
+
+            # Runs the cmdlet with the real path check. Each item on the paths of the
+            # shipped files has the access list of a machine-wide installation, except
+            # -Target, which gets -Owner, one more -Grant (SDDL) or a link attribute.
+            # No access list is read from or written to the disk.
+            function Invoke-PolicySetForAcl {
+                param([string] $Target, [string] $Owner = 'BA', [string] $Grant, [switch] $Link)
+                $rules = '(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{
+                    Target = $Target
+                    MachineSddl = "O:BAD:$rules"
+                    TargetSddl = "O:${Owner}D:$rules$Grant"
+                    Link = [bool]$Link
+                } {
+                    param($Target, $MachineSddl, $TargetSddl, $Link)
+                    $script:TestTarget = $Target
+                    $script:TestMachineSddl = $MachineSddl
+                    $script:TestTargetSddl = $TargetSddl
+                    $script:TestLink = $Link
+                    Mock Test-DcIsElevated { $true }
+                    Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                    Mock Start-DcTranscript { 'test.log' }
+                    Mock Stop-Transcript { }
+                    Mock Get-Item {
+                        $attributes = if ($script:TestLink -and "$LiteralPath" -eq $script:TestTarget) {
+                            [System.IO.FileAttributes]::ReparsePoint
+                        } else {
+                            [System.IO.FileAttributes]::Normal
+                        }
+                        [pscustomobject]@{ Attributes = $attributes }
+                    }
+                    Mock Get-Acl {
+                        $sddl = if ("$LiteralPath" -eq $script:TestTarget) { $script:TestTargetSddl } else { $script:TestMachineSddl }
+                        $acl = [System.Security.AccessControl.FileSecurity]::new()
+                        $acl.SetSecurityDescriptorSddlForm($sddl, 'Owner, Access')
+                        $acl
+                    }
+                    Mock Test-DefenderDcPolicyXml { $true }
+                    Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
+                    Mock Remove-DcPolicy { }
+                    Mock Invoke-DcRegistryWrites { }
+                    Mock Update-MpSignature { }
+
+                    try {
+                        Set-DefenderDcPolicy -Mode Enforce -SkipGpUpdate -Confirm:$false -WarningAction SilentlyContinue
+                    } catch {
+                        $_.Exception.Message
+                    }
+                }
+            }
+        }
+
+        It 'applies the shipped files of a machine-wide installation' {
+            $message = Invoke-PolicySetForAcl
+            $message | Should -BeNullOrEmpty
+            Should -Invoke Get-Acl -ModuleName DefenderDeviceControlUnmanaged
+            Should -Invoke Remove-DcPolicy -ModuleName DefenderDeviceControlUnmanaged -Times 1 -Exactly
+            Should -Invoke Invoke-DcRegistryWrites -ModuleName DefenderDeviceControlUnmanaged -Times 1 -Exactly
+        }
+
+        It 'stops before any change for <case>' -ForEach @(
+            @{ Case = 'a file with a grant to Users'; Item = 'PolicyRules.Enforce.xml'; Change = 'grant' }
+            @{ Case = 'a folder with a grant to Users'; Item = '.'; Change = 'grant' }
+            @{ Case = 'a parent folder with a grant to Users'; Item = '..\..'; Change = 'grant' }
+            @{ Case = 'a file with another owner'; Item = 'PolicyGroups.xml'; Change = 'owner' }
+            @{ Case = 'a parent folder with another owner'; Item = '..'; Change = 'owner' }
+            @{ Case = 'a file with a grant to the current user'; Item = 'PolicyGroups.xml'; Change = 'user' }
+            @{ Case = 'a link as a file'; Item = 'PolicyRules.Enforce.xml'; Change = 'link' }
+            @{ Case = 'a link as a parent folder'; Item = '..\..'; Change = 'link' }
+        ) {
+            $target = [System.IO.Path]::GetFullPath((Join-Path $PolicyDir $Item)).TrimEnd('\')
+            $changes = @{
+                grant = @{ Grant = '(A;;0x1301bf;;;BU)' }
+                owner = @{ Owner = $Person }
+                user  = @{ Grant = "(A;;FA;;;$CurrentUser)" }
+                link  = @{ Link = $true }
+            }
+            $accessArguments = $changes[$Change]
+            $message = Invoke-PolicySetForAcl -Target $target @accessArguments
+            $message | Should -BeLike '*administrator check did not pass*Nothing was changed.*'
+            foreach ($command in 'Test-DefenderDcPolicyXml', 'Remove-DcPolicy', 'Invoke-DcRegistryWrites', 'Update-MpSignature') {
+                Should -Invoke $command -ModuleName DefenderDeviceControlUnmanaged -Times 0 -Exactly
+            }
+        }
+    }
+
     Context 'Regression: -WhatIf with unmocked Start/Stop-Transcript (Windows-only)' {
         # Every existing -WhatIf test mocks Start-DcTranscript AND Stop-Transcript,
         # which hides the real bug: Start-Transcript honors $WhatIfPreference and
@@ -261,6 +485,7 @@ Describe 'Set-DefenderDcPolicy' {
                 # "No mock ... matched the call" when no filter matches and no default exists.
                 Mock Test-Path { $true }
                 Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*.xml' }
+                Mock Test-DcAdminOnlyPath { $true }
                 Mock Test-DefenderDcPolicyXml { $true }
                 Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
                 Mock Remove-DcPolicy { }

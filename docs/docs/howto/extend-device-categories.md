@@ -156,6 +156,10 @@ Set-DefenderDcPolicy -Mode Enforce `
     -RulesXmlPath  'C:\Program Files\MyPolicy\Rules.xml'
 ```
 
+From the first version after 1.0.1, the cmdlet first checks that only administrators can
+change both files and the folders they are in. If not, it stops with an error that names the
+file, and the policy in place stays as it was.
+
 The cmdlet re-validates, removes any prior policy state, writes the 5 registry values,
 runs `gpupdate /force`, and nudges the engine with `Update-MpSignature`. See
 [Set-DefenderDcPolicy](../reference/cmdlets/Set-DefenderDcPolicy.md) for all parameters.
@@ -170,6 +174,9 @@ Test-DefenderDcPolicy -ExpectMode Enforce
 
 All static checks should report PASS. The engine's `DeviceControlState` must not be
 `Disabled` and `DeviceControlPoliciesLastUpdated` must be a date after the epoch sentinel.
+
+The registry points at your files where they are. To change the policy later, edit them there
+as administrator, validate them as in Step 4 and repeat Step 5.
 
 From the first version after 1.0.1, the two XML path checks flag owners
 and write, delete or control grants outside the trusted accounts.
