@@ -37,14 +37,14 @@ Full docs: **<https://lukeevanstech.github.io/defender-device-control-unmanaged/
 
 ## Cmdlets
 
-| Cmdlet | Purpose |
-|---|---|
-| `Set-DefenderDcPolicy` | Apply or remove the policy (Audit / Enforce / Off) |
-| `Get-DefenderDcPolicy` | Read current state as an object |
-| `Test-DefenderDcPolicy` | Verify deployed state (PASS/FAIL per check) |
-| `Test-DefenderDcPolicyXml` | Validate a custom XML before deploy |
-| `Invoke-DefenderDcOnboarding` | Wrap the per-tenant MDE local-onboarding script |
-| `Invoke-DefenderDcUsbTest` | End-to-end USB test with transcript |
+| Cmdlet                        | Purpose                                            |
+| ----------------------------- | -------------------------------------------------- |
+| `Set-DefenderDcPolicy`        | Apply or remove the policy (Audit / Enforce / Off) |
+| `Get-DefenderDcPolicy`        | Read current state as an object                    |
+| `Test-DefenderDcPolicy`       | Verify deployed state (PASS/FAIL per check)        |
+| `Test-DefenderDcPolicyXml`    | Validate a custom XML before deploy                |
+| `Invoke-DefenderDcOnboarding` | Wrap the per-tenant MDE local-onboarding script    |
+| `Invoke-DefenderDcUsbTest`    | End-to-end USB test with transcript                |
 
 ## Requirements
 

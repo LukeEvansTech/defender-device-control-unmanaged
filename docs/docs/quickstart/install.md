@@ -40,7 +40,7 @@ To pin a specific version:
 Install-Module -Name DefenderDeviceControlUnmanaged -RequiredVersion 1.0.0 -Scope CurrentUser
 ```
 
-## Option B: Clone the repo and import locally (no Gallery egress)
+## Option B: Clone the repository and import locally (no Gallery egress)
 
 Use this path on air-gapped or Gallery-blocked machines.
 
@@ -63,7 +63,7 @@ Get-Command -Module DefenderDeviceControlUnmanaged
 
 Expected output -- exactly 6 cmdlets:
 
-```
+```text
 CommandType  Name                          Version  Source
 -----------  ----                          -------  ------
 Function     Get-DefenderDcPolicy          1.0.0    DefenderDeviceControlUnmanaged
