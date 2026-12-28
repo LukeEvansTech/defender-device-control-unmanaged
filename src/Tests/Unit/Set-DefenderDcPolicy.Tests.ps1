@@ -387,7 +387,7 @@ Describe 'Set-DefenderDcPolicy' {
             # No access list is read from or written to the disk.
             function Invoke-PolicySetForAcl {
                 param([string] $Target, [string] $Owner = 'BA', [string] $Grant, [switch] $Link)
-                $rules = '(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'
+                $rules = '(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;S-1-5-32-545)'
                 InModuleScope DefenderDeviceControlUnmanaged -Parameters @{
                     Target = $Target
                     MachineSddl = "O:BAD:$rules"
@@ -452,7 +452,7 @@ Describe 'Set-DefenderDcPolicy' {
         ) {
             $target = [System.IO.Path]::GetFullPath((Join-Path $PolicyDir $Item)).TrimEnd('\')
             $changes = @{
-                grant = @{ Grant = '(A;;0x1301bf;;;BU)' }
+                grant = @{ Grant = '(A;;0x1301bf;;;S-1-5-32-545)' }
                 owner = @{ Owner = $Person }
                 user  = @{ Grant = "(A;;FA;;;$CurrentUser)" }
                 link  = @{ Link = $true }
