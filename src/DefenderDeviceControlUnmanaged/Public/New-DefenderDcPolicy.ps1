@@ -52,7 +52,7 @@ function New-DefenderDcPolicy {
 
     .EXAMPLE
         Get-DefenderDcDevice -Watch -OutFile .\approved.json
-        New-DefenderDcPolicy -Usb ReadOnly -AllowDeviceFile .\approved.json -OutputPath .\policy\ |
+        New-DefenderDcPolicy -Usb ReadOnly -AllowDeviceFile .\approved.json -OutputPath "$env:ProgramFiles\DeviceControl\Audit" |
             Set-DefenderDcPolicy -Mode Audit
 
         Capture approved sticks, craft a policy exempting them, apply in Audit mode.
@@ -169,14 +169,13 @@ function New-DefenderDcPolicy {
         $auditPath   = Join-Path $resolvedOut 'PolicyRules.Audit.xml'
         $enforcePath = Join-Path $resolvedOut 'PolicyRules.Enforce.xml'
 
-        if ($PSCmdlet.ShouldProcess($resolvedOut, 'Write Device Control policy XML files')) {
+        $writePolicy = $PSCmdlet.ShouldProcess($resolvedOut, 'Write Device Control policy XML files')
+        if ($writePolicy) {
             if (-not (Test-Path -LiteralPath $resolvedOut -PathType Container)) {
                 New-Item -Path $resolvedOut -ItemType Directory -Force | Out-Null
             }
 
-            # All three strings are built before any write, so a failure cannot
-            # leave a partially-generated policy on disk. WriteAllText emits
-            # UTF-8 without BOM (the engine validator rejects BOMs).
+            # WriteAllText emits UTF-8 without BOM (the engine validator rejects BOMs).
             [System.IO.File]::WriteAllText($groupsPath,  $xml.GroupsXml)
             [System.IO.File]::WriteAllText($auditPath,   $xml.AuditRulesXml)
             [System.IO.File]::WriteAllText($enforcePath, $xml.EnforceRulesXml)
@@ -193,6 +192,7 @@ function New-DefenderDcPolicy {
 
         [pscustomobject]@{
             PSTypeName          = 'DefenderDeviceControlUnmanaged.PolicyFiles'
+            PolicyFilesWritten  = $writePolicy
             GroupsXmlPath       = $groupsPath
             AuditRulesXmlPath   = $auditPath
             EnforceRulesXmlPath = $enforcePath

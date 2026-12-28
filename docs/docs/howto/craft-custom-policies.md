@@ -11,10 +11,11 @@ No elevation needed — these are read-only PnP queries.
 Get-DefenderDcDevice -Watch -OutFile .\approved.json
 ```
 
-Plug each approved device in; every arrival prints its identifiers
+Plug in each approved device. Each supported arrival prints its identifiers
 (`InstancePathId`, `HardwareIds`, VID/PID, serial) and appends to
 `approved.json`. ++ctrl+c++ when done. Without `-Watch` you get a snapshot of
-currently-connected devices instead.
+currently-connected devices instead. USB drives enumerated only as SCSI disks
+may be absent. Check the captured list before relying on an exception.
 
 ## 2. Craft the policy
 
@@ -43,17 +44,29 @@ byte-identical (clean Git diffs).
 
 ## 3. Apply it
 
-```powershell
-# pipeline (the -Mode flag picks the audit or enforce rules file)
-New-DefenderDcPolicy -Usb ReadOnly -OutputPath .\policy\ |
-    Set-DefenderDcPolicy -Mode Audit
+Defender reads the XML at the configured paths. Use a fresh folder under
+Program Files and verify that only administrators and SYSTEM can change those
+files. Review the device list first. Do not point a live policy at a working
+directory or regenerate files in a folder that an active policy uses.
 
-# or explicit paths, which must be absolute
-Set-DefenderDcPolicy -Mode Enforce -GroupsXmlPath "$PWD\policy\PolicyGroups.xml" `
-    -RulesXmlPath "$PWD\policy\PolicyRules.Enforce.xml"
+Run these commands in an elevated PowerShell session.
+
+```powershell
+$folder = Join-Path $env:ProgramFiles 'DeviceControl\Revision1'
+$files = New-DefenderDcPolicy -Usb ReadOnly,DenyExecute -Wpd ReadOnly -Optical Block `
+    -AllowDeviceFile .\approved.json -OutputPath $folder -ErrorAction Stop
+$files | Set-DefenderDcPolicy -Mode Audit
 ```
 
-Validate first without applying: `Test-DefenderDcPolicyXml -Path .\policy\PolicyGroups.xml -Kind Groups`.
+Check the audit results and the XML before enforcing that same revision.
+
+```powershell
+$files | Set-DefenderDcPolicy -Mode Enforce
+```
+
+A preview or declined write returns the proposed paths with
+`PolicyFilesWritten` set to false. Piping this result to the setter stops
+before any policy changes.
 
 ## Matching semantics
 

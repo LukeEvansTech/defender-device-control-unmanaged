@@ -308,12 +308,30 @@ Describe 'Set-DefenderDcPolicy' {
                     '<PolicyRules></PolicyRules>' | Set-Content -LiteralPath $rules
                     [pscustomobject]@{ GroupsXmlPath = $groups; AuditRulesXmlPath = $rules }
                 }
-                { $files | Set-DefenderDcPolicy -Mode Audit -SkipGpUpdate -Confirm:$false -ErrorAction $Action } |
+                $options = @{ ErrorAction = $Action }
+                { $files | Set-DefenderDcPolicy -Mode Audit -SkipGpUpdate -Confirm:$false @options } |
                     Should -Throw '*exactly one policy*'
                 Should -Invoke Start-DcTranscript -Times 0 -Exactly
                 Should -Invoke Remove-DcPolicy -Times 0 -Exactly
                 Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
             }
+        }
+
+        It 'does not apply existing files after a preview' {
+            Mock Test-DcIsElevated { $false } -ModuleName DefenderDeviceControlUnmanaged
+            $out = Join-Path $TestDrive 'preview'
+            $written = New-DefenderDcPolicy -Usb ReadOnly -OutputPath $out -Confirm:$false
+            $written.PolicyFilesWritten | Should -BeTrue
+            $preview = New-DefenderDcPolicy -Usb Block -OutputPath $out -WhatIf
+            $preview.PolicyFilesWritten | Should -BeFalse
+            { $preview | Set-DefenderDcPolicy -Mode Audit -Confirm:$false } |
+                Should -Throw '*policy files were not written*'
+        }
+
+        It 'never defaults to starter rules for a mismatched mode' {
+            Mock Test-DcIsElevated { $false } -ModuleName DefenderDeviceControlUnmanaged
+            { Set-DefenderDcPolicy -Mode Enforce -AuditRulesXmlPath 'audit.xml' -Confirm:$false } |
+                Should -Throw '*no rule file was supplied*'
         }
 
         It 'Mode Audit consumes the piped AuditRulesXmlPath' {

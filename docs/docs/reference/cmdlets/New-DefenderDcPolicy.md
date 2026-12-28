@@ -40,7 +40,7 @@ USB read-only with no execute, WPD read-only; XML pair written to .\policy\.
 
 ```powershell
 Get-DefenderDcDevice -Watch -OutFile .\approved.json
-New-DefenderDcPolicy -Usb ReadOnly -AllowDeviceFile .\approved.json -OutputPath .\policy\ |
+New-DefenderDcPolicy -Usb ReadOnly -AllowDeviceFile .\approved.json -OutputPath "$env:ProgramFiles\DeviceControl\Audit" |
     Set-DefenderDcPolicy -Mode Audit
 ```
 

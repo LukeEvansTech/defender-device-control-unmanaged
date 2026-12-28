@@ -99,6 +99,10 @@ function Set-DefenderDcPolicy {
 
         [switch] $SkipGpUpdate,
 
+        # A preview or declined write must never apply an older file at the same path.
+        [Parameter(DontShow = $true, ValueFromPipelineByPropertyName)]
+        [bool] $PolicyFilesWritten = $true,
+
         # The USB test needs to distinguish validation errors from partial writes.
         [Parameter(DontShow = $true)]
         [ref] $ApplyStarted
@@ -120,6 +124,15 @@ function Set-DefenderDcPolicy {
     end {
         if ($policyCount -ne 1) {
             throw 'Set-DefenderDcPolicy: expected a policy in piped input.'
+        }
+
+        if (-not $PolicyFilesWritten) {
+            throw 'Set-DefenderDcPolicy: policy files were not written. Generate them before applying.'
+        }
+        if (-not $MyInvocation.ExpectingInput -and -not $RulesXmlPath -and
+            (($Mode -eq 'Audit' -and $EnforceRulesXmlPath -and -not $AuditRulesXmlPath) -or
+             ($Mode -eq 'Enforce' -and $AuditRulesXmlPath -and -not $EnforceRulesXmlPath))) {
+            throw "Set-DefenderDcPolicy: no rule file was supplied for $Mode mode."
         }
 
         Set-StrictMode -Version Latest
