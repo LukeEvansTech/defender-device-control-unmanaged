@@ -105,6 +105,7 @@ function Set-DefenderDcPolicy {
     )
 
     begin {
+        $ErrorActionPreference = 'Stop'
         $policyCount = 0
     }
 
@@ -117,12 +118,11 @@ function Set-DefenderDcPolicy {
     }
 
     end {
-        if ($policyCount -eq 0) {
+        if ($policyCount -ne 1) {
             throw 'Set-DefenderDcPolicy: expected a policy in piped input.'
         }
 
         Set-StrictMode -Version Latest
-        $ErrorActionPreference = 'Stop'
 
         if (-not (Test-DcIsElevated)) { throw "Set-DefenderDcPolicy: must be run elevated." }
 

@@ -23,7 +23,14 @@ Describe 'ConvertTo-DcDevice' {
         $d.FriendlyName   | Should -Be 'Kingston DataTraveler 3.0 USB Device'
         $d.InstancePathId | Should -Be 'USBSTOR\DISK&VEN_KINGSTON&PROD_DATATRAVELER_3.0&REV_PMAP\E0D55EA574DBF750E97B0A14&0'
         $d.SerialNumber   | Should -Be 'E0D55EA574DBF750E97B0A14'
+        ($d.HardwareIds -is [array]) | Should -BeTrue
         $d.HardwareIds    | Should -Contain 'USBSTOR\DiskKingstonDataTraveler_3.0'
+    }
+
+    It 'retains an empty array when no hardware IDs are available' {
+        $d = ConvertTo-DcDevice -PnpEntity (New-FakePnp -Name 'Test' -PNPDeviceID 'USBSTOR\DISK\TEST' -PNPClass 'DiskDrive')
+        ($d.HardwareIds -is [array]) | Should -BeTrue
+        $d.HardwareIds.Count | Should -Be 0
     }
 
     It 'classifies a USB optical drive as Optical' {

@@ -11,7 +11,7 @@ per-class restriction parameters.
 New-DefenderDcPolicy [-Usb <String[]>] [-Wpd <String[]>] [-Optical <String[]>]
     [-AllowHardwareId <String[]>] [-AllowDevice <PSCustomObject[]>]
     [-AllowDeviceFile <String>] [-OutputPath <String>] [-PolicyName <String>]
-    [-ProgressAction <ActionPreference>] [<CommonParameters>]
+    [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -126,7 +126,8 @@ Accept wildcard characters: False
 ### -AllowDevice
 
 Device objects from Get-DefenderDcDevice (pipeline-friendly). Each
-contributes its InstancePathId (serial-specific match, any slot).
+contributes its InstancePathId. A serial with a numeric slot suffix matches
+across slots. A generated device path stays tied to the exact port.
 
 ```yaml
 Type: PSCustomObject[]

@@ -284,15 +284,33 @@ Describe 'Set-DefenderDcPolicy' {
             }
         }
 
-        It 'rejects multiple policies before any registry change' {
-            InModuleScope DefenderDeviceControlUnmanaged {
+        It 'rejects multiple policies before any registry change with <Preference>' -ForEach @(
+            @{ Preference = 'Continue' }
+            @{ Preference = 'SilentlyContinue' }
+            @{ Preference = 'Ignore' }
+        ) {
+            InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ TestRoot = $TestDrive; Action = $Preference } {
+                param($TestRoot, $Action)
+                Mock Test-DcIsElevated { $true }
+                Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
+                Mock Start-DcTranscript { Join-Path $TestRoot 'fake.transcript.txt' }
+                Mock Stop-Transcript { }
+                Mock Test-DefenderDcPolicyXml { $true }
                 Mock Remove-DcPolicy { }
+                Mock Get-DcRegistryManifest { @([pscustomobject]@{ Path='x'; Name='n'; Type='DWord'; Value=1 }) }
                 Mock Invoke-DcRegistryWrites { }
-                Mock Test-DcIsElevated { $false }
-                $first = [pscustomobject]@{ GroupsXmlPath = 'a.xml'; AuditRulesXmlPath = 'rules-a.xml' }
-                $second = [pscustomobject]@{ GroupsXmlPath = 'b.xml'; AuditRulesXmlPath = 'rules-b.xml' }
-                { $first, $second | Set-DefenderDcPolicy -Mode Audit -Confirm:$false } |
+                Mock Update-MpSignature { }
+
+                $files = foreach ($name in 'first', 'second') {
+                    $groups = Join-Path $TestRoot "$name-groups.xml"
+                    $rules = Join-Path $TestRoot "$name-rules.xml"
+                    '<Groups></Groups>' | Set-Content -LiteralPath $groups
+                    '<PolicyRules></PolicyRules>' | Set-Content -LiteralPath $rules
+                    [pscustomobject]@{ GroupsXmlPath = $groups; AuditRulesXmlPath = $rules }
+                }
+                { $files | Set-DefenderDcPolicy -Mode Audit -SkipGpUpdate -Confirm:$false -ErrorAction $Action } |
                     Should -Throw '*exactly one policy*'
+                Should -Invoke Start-DcTranscript -Times 0 -Exactly
                 Should -Invoke Remove-DcPolicy -Times 0 -Exactly
                 Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
             }

@@ -37,9 +37,10 @@ function ConvertTo-DcDevice {
     if ($null -eq $class) { return }
 
     $hardwareIdsProp = $PnpEntity.PSObject.Properties['HardwareID']
-    $hardwareIds = if ($null -ne $hardwareIdsProp -and $null -ne $hardwareIdsProp.Value) {
-        @($hardwareIdsProp.Value | ForEach-Object { [string]$_ })
-    } else { @() }
+    $hardwareIds = @()
+    if ($null -ne $hardwareIdsProp -and $null -ne $hardwareIdsProp.Value) {
+        $hardwareIds = @($hardwareIdsProp.Value | ForEach-Object { [string]$_ })
+    }
 
     # VID/PID lives on the USB device node; USBSTOR children often lack it.
     $vidPid = $null
