@@ -58,10 +58,11 @@ Validate first without applying: `Test-DefenderDcPolicyXml -Path .\policy\Policy
 ## Matching semantics
 
 - Devices captured by `Get-DefenderDcDevice` are exempted by
-  **InstancePathId** — serial-specific, approves _that_ stick. The trailing
-  slot number (`&0`) becomes `&*`, so the approval holds in any port.
-  A stick with no serial number (the last part of the path looks like
-  `6&38C1B9E&0&0`) is identified by its port instead, so don't rely on this for one.
+  **InstancePathId**. For a serial followed by a single slot number, the
+  builder changes the trailing `&0` to `&*` so the approval follows the device.
+  For a generated path such as `6&38C1B9E&0&0`, the builder warns and keeps
+  the entire path. Another device can reuse the same port. Require a serial
+  when the exception must identify one specific device.
 - Strings passed to `-AllowHardwareId` become **HardwareId** descriptors —
   model-wide, approves every device of that model. Don't pass the generic
   IDs a device also lists, such as `GenDisk`: they match every USB disk.

@@ -142,9 +142,16 @@ function New-DefenderDcPolicy {
             if ($null -eq $prop -or [string]::IsNullOrWhiteSpace([string]$prop.Value)) {
                 throw "New-DefenderDcPolicy: device record has no InstancePathId (expected output of Get-DefenderDcDevice): $($d | ConvertTo-Json -Compress -Depth 3)"
             }
-            # The trailing '&N' is the slot, which can change between ports; the
-            # serial before it is what identifies the device.
-            $id = [string]$prop.Value -replace '&\d+$', '&*'
+            # A generated instance (such as 6&ABC&0&3) identifies a port.
+            # Wildcard only a single slot suffix on an identifiable serial.
+            $id = [string]$prop.Value
+            $leaf = $id.Split('\')[-1]
+            if ($leaf -match '^[^&]{2,}&\d+$') {
+                $id = $id -replace '&\d+$', '&*'
+            }
+            elseif ($leaf.Contains('&')) {
+                Write-Warning 'No reliable serial number. Keeping the exact instance path, which may identify a port rather than a device.'
+            }
             if (-not ($instanceIds -contains $id)) {
                 $instanceIds.Add($id)
             }

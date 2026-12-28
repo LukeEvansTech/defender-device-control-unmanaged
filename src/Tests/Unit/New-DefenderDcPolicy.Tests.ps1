@@ -120,6 +120,16 @@ Describe 'New-DefenderDcPolicy' {
             @($approved.DescriptorIdList.InstancePathId) | Should -Be @('USBSTOR\DISK\SERA&*', 'SWD\WPDBUSENUM\SERB')
         }
 
+        It 'preserves the port on a device without a reliable serial number' {
+            $path = 'USB\VID_1234&PID_5678\6&ABC&0&3'
+            $device = [pscustomobject]@{ InstancePathId = $path }
+            $result = $device | New-DefenderDcPolicy -Wpd ReadOnly -OutputPath (Join-Path $TestDrive 'port') -WarningVariable warning
+            $groups = [xml](Get-Content -LiteralPath $result.GroupsXmlPath -Raw)
+            $approved = @($groups.Groups.Group) | Where-Object { $_.Name -eq 'Approved devices' }
+            $approved.DescriptorIdList.InstancePathId | Should -BeExactly $path
+            ($warning -join ' ') | Should -Match 'exact instance path'
+        }
+
         It 'threads -PolicyName into generated group and rule names' {
             $out = Join-Path $TestDrive 'named'
             $result = New-DefenderDcPolicy -Usb ReadOnly -PolicyName 'Kiosk lockdown' -OutputPath $out

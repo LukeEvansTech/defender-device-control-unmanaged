@@ -38,6 +38,11 @@ Describe 'ConvertTo-DcDevice' {
             Should -Be 'Optical'
     }
 
+    It 'does not report a generated port identifier as a serial number' {
+        $entity = New-FakePnp -Name 'Phone' -PNPDeviceID 'USB\VID_1234&PID_5678\6&ABC&0&3' -PNPClass 'WPD' -HardwareID @()
+        (ConvertTo-DcDevice -PnpEntity $entity).SerialNumber | Should -BeNullOrEmpty
+    }
+
     It 'classifies PNPClass WPD as Wpd and extracts VID_PID' {
         $d = ConvertTo-DcDevice -PnpEntity (New-FakePnp -Name 'Pixel 8' `
             -PNPDeviceID 'USB\VID_18D1&PID_4EE1\SERIAL123' -PNPClass 'WPD' `

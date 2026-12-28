@@ -52,7 +52,10 @@ function ConvertTo-DcDevice {
 
     # Instance path convention: serial is the last path segment, before any
     # '&N' disambiguator (e.g. ...\E0D55EA574DBF750E97B0A14&0).
-    $serial = ($pnpId.Split('\')[-1]).Split('&')[0]
+    $leaf = $pnpId.Split('\')[-1]
+    $serial = if (-not $leaf.Contains('&')) { $leaf }
+              elseif ($leaf -match '^([^&]{2,})&\d+$') { $Matches[1] }
+              else { $null }
 
     [pscustomobject]@{
         PSTypeName     = 'DefenderDeviceControlUnmanaged.Device'
