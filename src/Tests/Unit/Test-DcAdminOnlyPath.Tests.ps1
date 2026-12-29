@@ -212,6 +212,21 @@ Describe 'Test-DcAdminOnlyPath with real files (Windows-only, elevated)' -Skip:(
         } | Should -BeFalse
     }
 
+    It 'passes the files that New-DefenderDcPolicy writes to a new folder under Program Files' {
+        $output = Join-Path $env:ProgramFiles "DcPolicyTest-$([guid]::NewGuid())"
+        try {
+            $files = New-DefenderDcPolicy -Usb ReadOnly -OutputPath $output -Confirm:$false
+            foreach ($policyFile in $files.GroupsXmlPath, $files.AuditRulesXmlPath, $files.EnforceRulesXmlPath) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Path = $policyFile } {
+                    param($Path)
+                    Test-DcAdminOnlyPath -Path $Path
+                } | Should -BeTrue -Because $policyFile
+            }
+        } finally {
+            Remove-Item -LiteralPath $output -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     It 'throws when the access list cannot be read' {
         InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Path = (Join-Path $Folder 'missing.xml') } {
             param($Path)

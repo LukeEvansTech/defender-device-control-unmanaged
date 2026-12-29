@@ -56,6 +56,7 @@ function Read-DcPolicyXml {
     }
 
     if ($AsDocument -and $nodes.Count -eq 0) {
+        if ($kind -eq 'Rule') { throw "Read-DcPolicyXml: zero PolicyRule records in $Path." }
         throw "Read-DcPolicyXml: no $kind records in $Path."
     }
 

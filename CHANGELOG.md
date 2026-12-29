@@ -7,19 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - unreleased
+
+### Added
+
+- `New-DefenderDcPolicy`: craft custom Device Control policy XML from per-class
+  restriction flags (`-Usb ReadOnly,DenyExecute`, `-Wpd ReadOnly`,
+  `-Optical Block`, `Allow`) with approved-device exceptions
+  (`-AllowHardwareId`, `-AllowDeviceFile`, pipeline). Emits the standard
+  three-file shape (Groups + Audit/Enforce rules) with deterministic GUIDs so
+  regeneration is byte-identical.
+- `Get-DefenderDcDevice`: capture hardware identifiers of connected (or, with
+  `-Watch`, newly plugged-in) USB/WPD/optical devices; `-OutFile` writes the
+  JSON device list `New-DefenderDcPolicy -AllowDeviceFile` consumes.
+- `Set-DefenderDcPolicy` accepts `New-DefenderDcPolicy` output from the
+  pipeline; `-Mode` selects the audit or enforce rules file.
+
 ### Changed
 
 - `Set-DefenderDcPolicy` checks both policy files, shipped or custom, before it applies Audit or Enforce. Only Administrators, SYSTEM and the Windows Modules Installer may own or change the files and the folders they are in, and no part of the path may be a link. If the check does not pass, the cmdlet stops with an error that names the file, and the registry stays as it was. Copy custom files to a folder under `C:\Program Files`, or correct the owner and permissions.
 - `Test-DefenderDcPolicy` uses the same list of accounts. It no longer accepts access that the current user has under their own name.
 - The starter policy files need a machine-wide installation: use `Install-Module -Scope AllUsers`. The files of a module installed with `-Scope CurrentUser` do not pass the check.
 - **After updating, apply the policy again** with `Set-DefenderDcPolicy` on each device, and then run `Test-DefenderDcPolicy`. An existing registration stays as it is until then.
+- `Test-DefenderDcPolicy` accepts any number of groups and rules, so a custom
+  policy no longer fails a check written for the three-class starter files.
 
 ## [1.0.1] - 2026-05-25
 
 ### Fixed
 
-- `Set-DefenderDcPolicy` (and `Test-DefenderDcPolicy`, `Get-DefenderDcPolicy`) crashed on every real Windows host with `Get-MpComputerStatus failed: The term 'Get-MpComputerStatus' is not recognized`. The `Get-DcComputerStatus` wrapper filtered `Get-Command -CommandType Cmdlet`, but the in-box Defender module exposes `Get-MpComputerStatus` as a CDXML-backed Function, so the filter excluded it. Wrapper now uses `-CommandType Function`. Resolves [#3](https://github.com/LukeEvansTech/defender-device-control-unmanaged/issues/3).
-- `-WhatIf` previews on `Set-DefenderDcPolicy`, `Invoke-DefenderDcOnboarding`, and `Invoke-DefenderDcUsbTest` crashed in their `finally` blocks with `An error occurred stopping transcription: The host is not currently transcribing.` because `Start-Transcript` honors `$WhatIfPreference` and becomes a no-op while `Stop-Transcript` does not. All three `finally` blocks now guard `Stop-Transcript` with try/catch.
+- `Set-DefenderDcPolicy` (and `Test-DefenderDcPolicy`,
+  `Get-DefenderDcPolicy`) crashed on every real Windows host with
+  `Get-MpComputerStatus failed: The term 'Get-MpComputerStatus' is not
+recognized`. The `Get-DcComputerStatus` wrapper filtered
+  `Get-Command -CommandType Cmdlet`, but the in-box Defender module exposes
+  `Get-MpComputerStatus` as a CDXML-backed Function, so the filter excluded it.
+  Wrapper now uses `-CommandType Function`. Resolves
+  [#3](https://github.com/LukeEvansTech/defender-device-control-unmanaged/issues/3).
+- `-WhatIf` previews on `Set-DefenderDcPolicy`,
+  `Invoke-DefenderDcOnboarding`, and `Invoke-DefenderDcUsbTest` crashed in
+  their `finally` blocks with
+  `An error occurred stopping transcription: The host is not currently
+transcribing.` because `Start-Transcript` honors `$WhatIfPreference` and
+  becomes a no-op while `Stop-Transcript` does not. All three `finally` blocks
+  now guard `Stop-Transcript` with try/catch.
 
 ### Changed
 
