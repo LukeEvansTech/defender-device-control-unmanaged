@@ -53,7 +53,7 @@ cd defender-device-control-unmanaged
 Import-Module .\src\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanaged.psd1
 ```
 
-The module loads from the `src\` tree directly. All 6 cmdlets are
+The module loads from the `src\` tree directly. All 8 cmdlets are
 available immediately; no build step is required for local use.
 
 ## Where the policy files must be
@@ -95,20 +95,22 @@ After either installation path, verify the module surface:
 Get-Command -Module DefenderDeviceControlUnmanaged
 ```
 
-Expected output -- exactly 6 cmdlets:
+Expected output from version 1.1.0 on -- exactly 8 cmdlets:
 
 ```text
 CommandType  Name                          Version  Source
 -----------  ----                          -------  ------
-Function     Get-DefenderDcPolicy          1.0.0    DefenderDeviceControlUnmanaged
-Function     Invoke-DefenderDcOnboarding   1.0.0    DefenderDeviceControlUnmanaged
-Function     Invoke-DefenderDcUsbTest      1.0.0    DefenderDeviceControlUnmanaged
-Function     Set-DefenderDcPolicy          1.0.0    DefenderDeviceControlUnmanaged
-Function     Test-DefenderDcPolicy         1.0.0    DefenderDeviceControlUnmanaged
-Function     Test-DefenderDcPolicyXml      1.0.0    DefenderDeviceControlUnmanaged
+Function     Get-DefenderDcDevice          1.1.0    DefenderDeviceControlUnmanaged
+Function     Get-DefenderDcPolicy          1.1.0    DefenderDeviceControlUnmanaged
+Function     Invoke-DefenderDcOnboarding   1.1.0    DefenderDeviceControlUnmanaged
+Function     Invoke-DefenderDcUsbTest      1.1.0    DefenderDeviceControlUnmanaged
+Function     New-DefenderDcPolicy          1.1.0    DefenderDeviceControlUnmanaged
+Function     Set-DefenderDcPolicy          1.1.0    DefenderDeviceControlUnmanaged
+Function     Test-DefenderDcPolicy         1.1.0    DefenderDeviceControlUnmanaged
+Function     Test-DefenderDcPolicyXml      1.1.0    DefenderDeviceControlUnmanaged
 ```
 
-If fewer than 6 cmdlets appear, the module did not load correctly. Re-run
+If fewer than 8 cmdlets appear, the module did not load correctly. Re-run
 `Import-Module` with the `-Verbose` flag to see which file failed to load.
 
 ## Next steps
