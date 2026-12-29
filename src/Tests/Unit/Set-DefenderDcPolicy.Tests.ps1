@@ -662,6 +662,8 @@ Describe 'Set-DefenderDcPolicy' {
             $files = New-DefenderDcPolicy -Usb Block -OutputPath (Join-Path $TestDrive 'rejected')
             InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Files = $files } {
                 param($Files)
+                $groupsFile = $Files.GroupsXmlPath
+                $rulesFile = $Files.EnforceRulesXmlPath
                 Mock Test-DcIsElevated { $true }
                 Mock Get-DcComputerStatus { [pscustomobject]@{ AMServiceEnabled = $true; AMEngineVersion = '0.0'; IsTamperProtected = $false } }
                 Mock Start-DcTranscript { 'fake.transcript.txt' }
@@ -674,8 +676,8 @@ Describe 'Set-DefenderDcPolicy' {
                 { $Files | Set-DefenderDcPolicy -Mode Enforce -SkipMpCmdRunValidation -SkipGpUpdate -Confirm:$false } |
                     Should -Throw -ExpectedMessage '*administrator check did not pass*Nothing was changed.*'
 
-                Should -Invoke Test-DcAdminOnlyPath -Times 1 -Exactly -ParameterFilter { $Path -eq $Files.GroupsXmlPath }
-                Should -Invoke Test-DcAdminOnlyPath -Times 1 -Exactly -ParameterFilter { $Path -eq $Files.EnforceRulesXmlPath }
+                Should -Invoke Test-DcAdminOnlyPath -Times 1 -Exactly -ParameterFilter { $Path -eq $groupsFile }
+                Should -Invoke Test-DcAdminOnlyPath -Times 1 -Exactly -ParameterFilter { $Path -eq $rulesFile }
                 Should -Invoke Remove-DcPolicy -Times 0 -Exactly
                 Should -Invoke Invoke-DcRegistryWrites -Times 0 -Exactly
             }
