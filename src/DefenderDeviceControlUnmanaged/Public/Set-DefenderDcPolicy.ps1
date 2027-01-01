@@ -12,6 +12,18 @@ function Set-DefenderDcPolicy {
     removable storage, WPD/MTP, and optical drives. Supply -GroupsXmlPath
     and -RulesXmlPath to deploy your own.
 
+    For Audit and Enforce, both XML paths, shipped or custom, must pass the
+    administrator check before anything is changed. The check covers the
+    owner and the write, delete and control grants of each file and its
+    folder, the folders further up to the root, and links anywhere on the
+    path. Only Administrators, SYSTEM and the Windows Modules Installer are
+    accepted. If a path does not pass, the cmdlet stops with an error that
+    names it, and the registry stays as it was. -WhatIf makes the same check.
+
+    The registry points at the files where they are, so an administrator can
+    edit them in place later. Install the module with -Scope AllUsers to use
+    the shipped files: a module folder in a user profile does not pass.
+
     Requires administrator elevation. Requires MDE attach for the engine to
     consume policy (registry writes succeed on any box; engine activation
     requires Microsoft Defender for Endpoint).
@@ -21,11 +33,12 @@ function Set-DefenderDcPolicy {
 
 .PARAMETER GroupsXmlPath
     Optional absolute path to a PolicyGroups.xml. Defaults to the shipped
-    starter XML.
+    starter XML. The file must be one that only administrators can change.
 
 .PARAMETER RulesXmlPath
     Optional absolute path to a PolicyRules.<Mode>.xml. Defaults to the
-    shipped starter XML matching the selected -Mode.
+    shipped starter XML matching the selected -Mode. The file must be
+    one that only administrators can change.
 
 .PARAMETER AuditRulesXmlPath
     Pipeline-bound (by property name) audit rules path from
@@ -196,6 +209,24 @@ function Set-DefenderDcPolicy {
                 if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
                     throw "Set-DefenderDcPolicy: required policy file not found: $p"
                 }
+            }
+
+            # The registry will point at these files in place. Check both paths before
+            # the files are validated and before the first change.
+            $rejectedPaths = @()
+            foreach ($p in $GroupsXmlPath, $RulesXmlPath) {
+                try {
+                    $adminOnly = Test-DcAdminOnlyPath -Path $p
+                } catch {
+                    throw "Set-DefenderDcPolicy: could not check who can change the policy file '$p'. Nothing was changed. $($_.Exception.Message)"
+                }
+                if (-not $adminOnly) { $rejectedPaths += "'$p'" }
+            }
+            if ($rejectedPaths.Count -gt 0) {
+                throw ("Set-DefenderDcPolicy: the administrator check did not pass for $($rejectedPaths -join ' and '). Nothing was changed. " +
+                    "The warnings name the account or link on the path. For the files shipped with the module, install the module " +
+                    "with -Scope AllUsers. For custom files, copy them to a folder that only administrators can change, such as a " +
+                    "folder under C:\Program Files, and pass the new paths, or correct the owner and permissions.")
             }
 
             Write-Verbose "Groups: $GroupsXmlPath"

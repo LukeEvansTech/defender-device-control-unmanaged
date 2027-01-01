@@ -45,9 +45,10 @@ byte-identical (clean Git diffs).
 ## 3. Apply it
 
 Defender reads the XML at the configured paths. Use a fresh folder under
-Program Files and verify that only administrators and SYSTEM can change those
-files. Review the device list first. Do not point a live policy at a working
-directory or regenerate files in a folder that an active policy uses.
+Program Files. `Set-DefenderDcPolicy` stops without a change if accounts other
+than the ones in [Where the policy files must be](../quickstart/install.md#where-the-policy-files-must-be)
+can change those files. Review the device list first. Do not point a live policy
+at a working directory or regenerate files in a folder that an active policy uses.
 
 Run these commands in an elevated PowerShell session.
 

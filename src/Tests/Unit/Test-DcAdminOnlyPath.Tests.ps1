@@ -122,10 +122,7 @@ Describe 'Test-DcAdminOnlyPath with given access lists (Windows-only)' -Skip:(-n
         $test.Warnings.Count | Should -Be 0
     }
 
-    It 'gives <expected> for a module folder in a user profile when the administrator state of that user is <expected>' -ForEach @(
-        @{ Expected = $true }
-        @{ Expected = $false }
-    ) {
+    It 'fails for a module folder in a user profile' {
         $rules = @(
             , @($Administrators, 'FullControl')
             , @($System, 'FullControl')
@@ -133,8 +130,7 @@ Describe 'Test-DcAdminOnlyPath with given access lists (Windows-only)' -Skip:(-n
         )
         $file = Get-TestAcl -Owner $Person -Rules $rules
         $folder = Get-TestAcl -Folder -Owner $Person -Rules $rules
-        $sids = if ($Expected) { $DefaultSids + $Person } else { $DefaultSids }
-        (Get-PathTestResult -FileAcl $file -FolderAcl $folder -AdministratorSid $sids).Result | Should -Be $Expected
+        (Get-PathTestResult -FileAcl $file -FolderAcl $folder -AdministratorSid $DefaultSids).Result | Should -BeFalse
     }
 
     It 'fails when another account has <right> on the <target>' -ForEach @(
@@ -216,6 +212,21 @@ Describe 'Test-DcAdminOnlyPath with real files (Windows-only, elevated)' -Skip:(
         } | Should -BeFalse
     }
 
+    It 'passes the files that New-DefenderDcPolicy writes to a new folder under Program Files' {
+        $output = Join-Path $env:ProgramFiles "DcPolicyTest-$([guid]::NewGuid())"
+        try {
+            $files = New-DefenderDcPolicy -Usb ReadOnly -OutputPath $output -Confirm:$false
+            foreach ($policyFile in $files.GroupsXmlPath, $files.AuditRulesXmlPath, $files.EnforceRulesXmlPath) {
+                InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Path = $policyFile } {
+                    param($Path)
+                    Test-DcAdminOnlyPath -Path $Path
+                } | Should -BeTrue -Because $policyFile
+            }
+        } finally {
+            Remove-Item -LiteralPath $output -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     It 'throws when the access list cannot be read' {
         InModuleScope DefenderDeviceControlUnmanaged -Parameters @{ Path = (Join-Path $Folder 'missing.xml') } {
             param($Path)
@@ -231,8 +242,8 @@ Describe 'Get-DcAdministratorSid (Windows-only)' -Skip:(-not $OnWindows) {
         foreach ($sid in $Administrators, $System, $TrustedInstaller) { $sids | Should -Contain $sid }
     }
 
-    It 'adds the current user in an elevated session' -Skip:(-not $Elevated) {
+    It 'does not add the current user, also in an elevated session' {
         $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        InModuleScope DefenderDeviceControlUnmanaged { Get-DcAdministratorSid } | Should -Contain $user
+        InModuleScope DefenderDeviceControlUnmanaged { Get-DcAdministratorSid } | Should -Not -Contain $user
     }
 }

@@ -448,3 +448,43 @@ Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Features
 
 - [FAQ: Mid-manifest rollback](../faq.md#q-mid-rollback)
 - Source: `src/DefenderDeviceControlUnmanaged/Public/Set-DefenderDcPolicy.ps1`
+
+---
+
+## 11. Set-DefenderDcPolicy stops because the administrator check did not pass
+
+**Symptom:**
+
+`Set-DefenderDcPolicy -Mode Audit` or `-Mode Enforce` stops with this error,
+and the registry is unchanged:
+
+```text
+Set-DefenderDcPolicy: the administrator check did not pass for '<path>'. Nothing was changed.
+```
+
+**Probe:**
+
+Read the warnings above the error. Each one names an account that owns or can
+change an item on the path, or a link on the path. To see the owner and the
+permissions of that item:
+
+```powershell
+Get-Acl -LiteralPath '<path>' | Format-List Owner, AccessToString
+```
+
+**Fix:**
+
+- The path is in the module folder: install the module with `-Scope AllUsers`,
+  as described in
+  [Where the policy files must be](../quickstart/install.md#where-the-policy-files-must-be).
+- The path is a custom file: copy the file to a folder that only
+  administrators can change, such as a folder under `C:\Program Files`, check
+  its content, and pass the new path. Copy it and do not move it, because a
+  moved file can keep its old owner and permissions.
+- The path has a link: pass the direct path.
+
+Then run `Set-DefenderDcPolicy` again.
+
+**See also:**
+
+- [Set-DefenderDcPolicy reference](../reference/cmdlets/Set-DefenderDcPolicy.md)

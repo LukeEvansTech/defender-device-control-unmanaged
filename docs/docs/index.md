@@ -16,8 +16,10 @@ Microsoft's own documentation for Defender Device Control assumes you deploy via
 
 ## 60-second install
 
+Run in an elevated PowerShell session:
+
 ```powershell
-Install-Module DefenderDeviceControlUnmanaged -Scope CurrentUser
+Install-Module DefenderDeviceControlUnmanaged -Scope AllUsers
 Set-DefenderDcPolicy -Mode Audit         # log without block
 Test-DefenderDcPolicy -ExpectMode Audit
 ```

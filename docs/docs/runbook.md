@@ -61,19 +61,25 @@ Two options. Use **A** unless the box can't reach the PowerShell Gallery.
 **A. From the PowerShell Gallery (preferred):**
 
 ```powershell
-Install-Module -Name DefenderDeviceControlUnmanaged -Scope CurrentUser
+Install-Module -Name DefenderDeviceControlUnmanaged -Scope AllUsers
 Import-Module DefenderDeviceControlUnmanaged
 ```
 
-**B. Clone the repository and import locally (air-gapped or Gallery-blocked):**
+**B. Clone the repository and import locally (air-gapped or Gallery-blocked).**
+Use a folder that only administrators can change:
 
 ```powershell
+cd $env:ProgramFiles
 git clone https://github.com/LukeEvansTech/defender-device-control-unmanaged.git
 cd defender-device-control-unmanaged
 Import-Module .\src\DefenderDeviceControlUnmanaged\DefenderDeviceControlUnmanaged.psd1
 ```
 
-Confirm 6 cmdlets are exposed:
+Either way, the policy files end up where only administrators can change
+them. `Set-DefenderDcPolicy` checks this before it applies a policy -- see
+[Install](quickstart/install.md#where-the-policy-files-must-be).
+
+Confirm 8 cmdlets are exposed (6 before version 1.1.0):
 
 ```powershell
 Get-Command -Module DefenderDeviceControlUnmanaged
@@ -81,7 +87,8 @@ Get-Command -Module DefenderDeviceControlUnmanaged
 
 Expected: `Set-DefenderDcPolicy`, `Get-DefenderDcPolicy`,
 `Test-DefenderDcPolicy`, `Test-DefenderDcPolicyXml`,
-`Invoke-DefenderDcOnboarding`, `Invoke-DefenderDcUsbTest`.
+`Invoke-DefenderDcOnboarding`, `Invoke-DefenderDcUsbTest`, and from version
+1.1.0 on `New-DefenderDcPolicy` and `Get-DefenderDcDevice`.
 
 ## Step 2: Apply Audit mode (no blocking yet)
 
